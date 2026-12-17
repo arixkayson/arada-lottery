@@ -5,6 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { siteConfig } from "@/config/site";
+import {
+  getReceiptMimeType,
+  RECEIPT_MAX_SIZE,
+} from "@/lib/receipt-file";
+import { supabase } from "../../lib/supabase";
 import type { DatabaseId } from "../../lib/database.types";
 
 type PaymentMethod = "telebirr" | "cbe";
@@ -57,28 +62,51 @@ function CloseIcon() {
   );
 }
 
-const MAX_RECEIPT_SIZE = 4 * 1024 * 1024;
+function UploadIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-5"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M12 15V4m0 0L8 8m4-4 4 4M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </svg>
+  );
+}
 
-async function compressReceiptImage(file: File) {
-  const imageUrl = URL.createObjectURL(file);
+async function prepareReceiptImage(file: File) {
+  const contentType = getReceiptMimeType(file);
+  if (!contentType) {
+    throw new Error(
+      "Choose a JPEG, PNG, WebP, HEIC, HEIF, AVIF, GIF, BMP, or TIFF image.",
+    );
+  }
+  if (!file.size) throw new Error("The selected receipt image is empty.");
 
+  const originalFile = new File([file], file.name || "receipt", {
+    type: contentType,
+    lastModified: file.lastModified,
+  });
+  let imageUrl: string | null = null;
   try {
+    const objectUrl = URL.createObjectURL(file);
+    imageUrl = objectUrl;
     const image = new window.Image();
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
-      image.onerror = () =>
-        reject(
-          new Error(
-            "This image could not be opened. Choose a JPEG or PNG receipt.",
-          ),
-        );
-      image.src = imageUrl;
+      image.onerror = () => reject(new Error("Image decoding is unavailable."));
+      image.src = objectUrl;
     });
 
     const largestDimension = Math.max(image.naturalWidth, image.naturalHeight);
-    if (!largestDimension) {
-      throw new Error("This image has invalid dimensions.");
-    }
+    if (!largestDimension) throw new Error("The image has invalid dimensions.");
 
     for (const maxDimension of [1920, 1440, 1080, 810, 608]) {
       const scale = Math.min(1, maxDimension / largestDimension);
@@ -86,9 +114,7 @@ async function compressReceiptImage(file: File) {
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       const context = canvas.getContext("2d");
-      if (!context) {
-        throw new Error("Could not prepare this receipt image.");
-      }
+      if (!context) throw new Error("Canvas compression is unavailable.");
 
       context.fillStyle = "#fff";
       context.fillRect(0, 0, canvas.width, canvas.height);
@@ -98,24 +124,37 @@ async function compressReceiptImage(file: File) {
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(resolve, "image/jpeg", quality),
         );
-        if (!blob) {
-          throw new Error("Could not compress this receipt image.");
-        }
-        if (blob.size <= MAX_RECEIPT_SIZE) {
+        if (!blob) throw new Error("Canvas compression is unavailable.");
+        if (blob.size <= RECEIPT_MAX_SIZE) {
           const baseName = file.name.replace(/\.[^.]+$/, "") || "receipt";
-          return new File([blob], `${baseName}.jpg`, {
-            type: "image/jpeg",
-            lastModified: Date.now(),
-          });
+          return {
+            file: new File([blob], `${baseName}.jpg`, {
+              type: "image/jpeg",
+              lastModified: Date.now(),
+            }),
+            contentType: "image/jpeg",
+          };
         }
       }
     }
 
+    if (originalFile.size <= RECEIPT_MAX_SIZE) {
+      return { file: originalFile, contentType };
+    }
+    throw new Error("Compressed image exceeds the 20 MB upload limit.");
+  } catch (error) {
+    if (originalFile.size <= RECEIPT_MAX_SIZE) {
+      console.warn("Could not compress receipt image; using original file.", {
+        message:
+          error instanceof Error ? error.message : "Image processing failed",
+      });
+      return { file: originalFile, contentType };
+    }
     throw new Error(
-      "This image is still too large after compression. Choose a smaller image or remove it to continue without a receipt.",
+      "This image could not be compressed by your browser and exceeds 20 MB. Choose a smaller image or try a JPEG or PNG.",
     );
   } finally {
-    URL.revokeObjectURL(imageUrl);
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
   }
 }
 
@@ -134,11 +173,9 @@ export default function CheckoutModal({
   const [phoneNumber, setPhoneNumber] = useState("");
   const [reference, setReference] = useState("");
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
-  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [orderError, setOrderError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
-  const receiptPreviewUrl = useRef<string | null>(null);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
   const activeMethod = paymentMethods[paymentMethod];
@@ -158,48 +195,27 @@ export default function CheckoutModal({
     };
   }, [onClose]);
 
-  useEffect(
-    () => () => {
-      if (receiptPreviewUrl.current) {
-        URL.revokeObjectURL(receiptPreviewUrl.current);
-      }
-    },
-    [],
-  );
-
   function handleReceiptChange(file: File | undefined, input: HTMLInputElement) {
     setOrderError("");
-    if (receiptPreviewUrl.current) {
-      URL.revokeObjectURL(receiptPreviewUrl.current);
-      receiptPreviewUrl.current = null;
-    }
 
     if (!file) {
       setReceiptFile(null);
-      setReceiptPreview(null);
       return;
     }
-    if (!file.type.startsWith("image/")) {
+    if (!getReceiptMimeType(file)) {
       input.value = "";
       setReceiptFile(null);
-      setReceiptPreview(null);
-      setOrderError("Upload an image file for your payment receipt.");
+      setOrderError(
+        "Choose a JPEG, PNG, WebP, HEIC, HEIF, AVIF, GIF, BMP, or TIFF receipt image.",
+      );
       return;
     }
-    const previewUrl = URL.createObjectURL(file);
-    receiptPreviewUrl.current = previewUrl;
     setReceiptFile(file);
-    setReceiptPreview(previewUrl);
     input.value = "";
   }
 
   function removeReceipt() {
-    if (receiptPreviewUrl.current) {
-      URL.revokeObjectURL(receiptPreviewUrl.current);
-      receiptPreviewUrl.current = null;
-    }
     setReceiptFile(null);
-    setReceiptPreview(null);
     setOrderError("");
     if (receiptInputRef.current) receiptInputRef.current.value = "";
   }
@@ -229,30 +245,95 @@ export default function CheckoutModal({
     setSubmitting(true);
     setOrderError("");
     try {
-      const requestBody = new FormData();
-      requestBody.set("fullName", fullName.trim());
-      requestBody.set("phoneNumber", phoneNumber.trim());
-      requestBody.set("transactionRef", reference.trim());
-      requestBody.set("paymentMethod", paymentMethod);
-      requestBody.set("lotteryId", String(lotteryId));
-      requestBody.set("selectedTickets", JSON.stringify(selectedTickets));
+      let receiptClaim: {
+        path: string;
+        contentType: string;
+        size: number;
+        expiresAt: number;
+        signature: string;
+      } | null = null;
 
       if (receiptFile) {
         setUploadingReceipt(true);
-        let compressedReceipt: File;
+        let preparedReceipt: Awaited<ReturnType<typeof prepareReceiptImage>>;
         try {
-          compressedReceipt = await compressReceiptImage(receiptFile);
+          preparedReceipt = await prepareReceiptImage(receiptFile);
         } catch (error) {
           throw new Error(
             `Could not prepare the receipt: ${error instanceof Error ? error.message : "unsupported image"}`,
           );
         }
-        requestBody.set("receipt", compressedReceipt, compressedReceipt.name);
+
+        const signedResponse = await fetch("/api/checkout/receipt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contentType: preparedReceipt.contentType,
+            fileName: preparedReceipt.file.name,
+            size: preparedReceipt.file.size,
+          }),
+        });
+        const signedResult = (await signedResponse.json()) as {
+          path?: string;
+          token?: string;
+          contentType?: string;
+          size?: number;
+          expiresAt?: number;
+          signature?: string;
+          error?: string;
+        };
+        if (
+          !signedResponse.ok ||
+          !signedResult.path ||
+          !signedResult.token ||
+          !signedResult.contentType ||
+          !signedResult.signature ||
+          typeof signedResult.expiresAt !== "number"
+        ) {
+          throw new Error(
+            `Receipt upload failed: ${signedResult.error ?? "Could not prepare a secure upload."}`,
+          );
+        }
+
+        const { error: uploadError } = await supabase.storage
+          .from("receipts")
+          .uploadToSignedUrl(
+            signedResult.path,
+            signedResult.token,
+            preparedReceipt.file,
+            {
+              cacheControl: "3600",
+              contentType: signedResult.contentType,
+            },
+          );
+        if (uploadError) {
+          throw new Error(
+            `Receipt upload failed: ${uploadError.message}. Try again or remove the optional receipt.`,
+          );
+        }
+
+        receiptClaim = {
+          path: signedResult.path,
+          contentType: signedResult.contentType,
+          size: preparedReceipt.file.size,
+          expiresAt: signedResult.expiresAt,
+          signature: signedResult.signature,
+        };
+        setUploadingReceipt(false);
       }
 
       const response = await fetch("/api/checkout", {
         method: "POST",
-        body: requestBody,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          phoneNumber: phoneNumber.trim(),
+          transactionRef: reference.trim(),
+          paymentMethod,
+          lotteryId: String(lotteryId),
+          selectedTickets,
+          receipt: receiptClaim,
+        }),
       });
       const result = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -464,28 +545,35 @@ export default function CheckoutModal({
                   className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
                 />
               </label>
-              <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <label className="min-w-0">
-                  <span className="mb-1.5 block text-sm font-medium text-gray-700">
-                    Transaction Reference / Receipt ID
-                  </span>
-                  <input
-                    type="text"
-                    name="transaction_reference"
-                    value={reference}
-                    onChange={(event) => setReference(event.target.value)}
-                    disabled={submitting}
-                    required
-                    className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-                  />
-                </label>
-                <label className="inline-flex h-11 cursor-pointer items-center justify-center rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:border-teal-300 hover:text-teal-700">
-                  <span>Receipt Upload</span>
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-gray-700">
+                  Transaction Reference / Receipt ID
+                </span>
+                <input
+                  type="text"
+                  name="transaction_reference"
+                  value={reference}
+                  onChange={(event) => setReference(event.target.value)}
+                  disabled={submitting}
+                  required
+                  className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+                />
+              </label>
+              <div className="mt-2 rounded-2xl border border-dashed border-teal-300 bg-teal-50/70 p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-800">
+                      Payment receipt <span className="font-normal text-gray-500">(optional)</span>
+                    </p>
+                    <p className="mt-1 text-xs leading-5 text-gray-600">
+                      JPG, PNG, WebP, HEIC, HEIF, and other image formats · up to 20 MB
+                    </p>
+                  </div>
                   <input
                     ref={receiptInputRef}
                     type="file"
-                    accept="image/*"
-                    aria-label="Receipt Upload (optional)"
+                    accept="image/*,.heic,.heif,.heic-sequence,.heif-sequence"
+                    aria-label="Select an optional payment receipt image"
                     className="sr-only"
                     disabled={submitting}
                     onChange={(event) =>
@@ -495,32 +583,44 @@ export default function CheckoutModal({
                       )
                     }
                   />
-                </label>
-              </div>
-              <p className="text-xs text-gray-500">
-                Optional image upload. Large photos are resized and compressed before upload.
-              </p>
-              {receiptFile && receiptPreview && (
-                <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-2.5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={receiptPreview}
-                    alt="Payment receipt preview"
-                    className="size-14 rounded-lg object-cover"
-                  />
-                  <p className="min-w-0 truncate text-xs text-gray-600">
-                    {receiptFile.name}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={removeReceipt}
-                    disabled={submitting}
-                    className="shrink-0 text-xs font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50"
-                  >
-                    Remove
-                  </button>
+                  {receiptFile ? (
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+                      <p className="min-w-0 flex-1 truncate text-sm font-medium text-gray-700 sm:max-w-44">
+                        {receiptFile.name}
+                        <span className="ml-1 text-xs font-normal text-gray-500">
+                          ({(receiptFile.size / (1024 * 1024)).toFixed(1)} MB)
+                        </span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => receiptInputRef.current?.click()}
+                        disabled={submitting}
+                        className="min-h-10 rounded-lg border border-teal-700 bg-white px-3 text-sm font-semibold text-teal-800 transition hover:bg-teal-100 active:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
+                      >
+                        Change
+                      </button>
+                      <button
+                        type="button"
+                        onClick={removeReceipt}
+                        disabled={submitting}
+                        className="min-h-10 rounded-lg px-2 text-sm font-semibold text-gray-600 transition hover:bg-white hover:text-gray-900 active:bg-gray-100 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => receiptInputRef.current?.click()}
+                      disabled={submitting}
+                      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border-2 border-teal-700 bg-white px-4 py-2.5 text-sm font-bold text-teal-800 shadow-sm transition hover:bg-teal-100 hover:shadow active:scale-[0.98] active:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
+                    >
+                      <UploadIcon />
+                      Upload Receipt
+                    </button>
+                  )}
                 </div>
-              )}
+              </div>
               {uploadingReceipt && (
                 <p role="status" aria-live="polite" className="text-sm text-teal-700">
                   Uploading...

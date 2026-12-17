@@ -1,12 +1,20 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { isSameOriginRequest } from "@/lib/adminSession";
 import { jsonNoStore } from "@/lib/api-response";
+import {
+  getReceiptExtension,
+  getReceiptMimeType,
+  RECEIPT_MAX_SIZE,
+} from "@/lib/receipt-file";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
+import {
+  RECEIPT_BUCKET,
+  type ReceiptUploadClaim,
+  verifyReceiptUploadClaim,
+} from "@/lib/receipt-storage";
 import type { DatabaseId } from "../../../../lib/database.types";
 
-const RECEIPT_BUCKET = "receipts";
-const MAX_RECEIPT_SIZE = 4 * 1024 * 1024;
-const MAX_REQUEST_SIZE = MAX_RECEIPT_SIZE + 64 * 1024;
+const MAX_REQUEST_SIZE = 1024 * 1024;
 const ORDER_REFERENCE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 type UniqueError = {
@@ -62,40 +70,31 @@ function generateOrderReference() {
   return `ARD-${suffix}`;
 }
 
-async function ensurePublicReceiptBucket(
-  supabase: ReturnType<typeof createSupabaseAdminClient>,
-) {
-  const { data: existingBucket, error: bucketError } =
-    await supabase.storage.getBucket(RECEIPT_BUCKET);
-
-  if (bucketError && bucketError.statusCode !== "404") {
-    throw bucketError;
+function isReceiptUploadClaim(value: unknown): value is ReceiptUploadClaim {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const claim = value as Partial<ReceiptUploadClaim>;
+  if (
+    typeof claim.path !== "string" ||
+    typeof claim.contentType !== "string" ||
+    typeof claim.size !== "number" ||
+    !Number.isSafeInteger(claim.size) ||
+    claim.size < 1 ||
+    claim.size > RECEIPT_MAX_SIZE ||
+    typeof claim.expiresAt !== "number" ||
+    !Number.isSafeInteger(claim.expiresAt) ||
+    typeof claim.signature !== "string"
+  ) {
+    return false;
   }
 
-  if (bucketError) {
-    const { error: createError } = await supabase.storage.createBucket(
-      RECEIPT_BUCKET,
-      {
-        public: true,
-        fileSizeLimit: MAX_RECEIPT_SIZE,
-        allowedMimeTypes: ["image/jpeg"],
-      },
-    );
-    if (!createError) return;
-
-    const { data: createdBucket, error: verifyError } =
-      await supabase.storage.getBucket(RECEIPT_BUCKET);
-    if (verifyError) throw createError;
-    if (createdBucket.public) return;
-  } else if (existingBucket.public) {
-    return;
-  }
-
-  const { error: updateError } = await supabase.storage.updateBucket(
-    RECEIPT_BUCKET,
-    { public: true },
+  const extension = claim.path.split(".").pop() ?? "";
+  return (
+    /^[0-9a-f-]{36}\.[a-z0-9]+$/i.test(claim.path) &&
+    getReceiptMimeType({ type: claim.contentType, name: claim.path }) ===
+      claim.contentType &&
+    getReceiptExtension(claim.contentType) === extension &&
+    verifyReceiptUploadClaim(claim as ReceiptUploadClaim)
   );
-  if (updateError) throw updateError;
 }
 
 export async function POST(request: Request) {
@@ -109,119 +108,85 @@ export async function POST(request: Request) {
     Number.isFinite(Number(contentLength)) &&
     Number(contentLength) > MAX_REQUEST_SIZE
   ) {
-    return jsonNoStore(
-      { error: "The checkout request is too large. Try a smaller receipt." },
-      413,
-    );
+    return jsonNoStore({ error: "The checkout request is too large." }, 413);
   }
 
-  let formData: FormData;
+  let parsed: unknown;
   try {
-    formData = await request.formData();
+    parsed = await request.json();
   } catch {
     return jsonNoStore({ error: "Invalid checkout request." }, 400);
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return jsonNoStore({ error: "Invalid checkout request." }, 400);
+  }
 
-  const fullName = formData.get("fullName");
-  const phoneNumber = formData.get("phoneNumber");
-  const transactionRef = formData.get("transactionRef");
-  const paymentMethod = formData.get("paymentMethod");
-  const lotteryIdValue = formData.get("lotteryId");
-  const selectedTicketsValue = formData.get("selectedTickets");
-  const receiptValue = formData.get("receipt");
-
+  const body = parsed as {
+    fullName?: unknown;
+    phoneNumber?: unknown;
+    transactionRef?: unknown;
+    paymentMethod?: unknown;
+    lotteryId?: unknown;
+    selectedTickets?: unknown;
+    receipt?: unknown;
+  };
   if (
-    typeof fullName !== "string" ||
-    !fullName.trim() ||
-    fullName.trim().length > 120 ||
-    typeof phoneNumber !== "string" ||
-    !phoneNumber.trim() ||
-    phoneNumber.trim().length > 40 ||
-    typeof transactionRef !== "string" ||
-    !transactionRef.trim() ||
-    transactionRef.trim().length > 120 ||
-    (paymentMethod !== "telebirr" && paymentMethod !== "cbe") ||
-    typeof lotteryIdValue !== "string" ||
-    typeof selectedTicketsValue !== "string"
+    typeof body.fullName !== "string" ||
+    !body.fullName.trim() ||
+    body.fullName.trim().length > 120 ||
+    typeof body.phoneNumber !== "string" ||
+    !body.phoneNumber.trim() ||
+    body.phoneNumber.trim().length > 40 ||
+    typeof body.transactionRef !== "string" ||
+    !body.transactionRef.trim() ||
+    body.transactionRef.trim().length > 120 ||
+    (body.paymentMethod !== "telebirr" && body.paymentMethod !== "cbe") ||
+    typeof body.lotteryId !== "string" ||
+    !Array.isArray(body.selectedTickets) ||
+    body.selectedTickets.length === 0 ||
+    !body.selectedTickets.every(
+      (ticket): ticket is string =>
+        typeof ticket === "string" && ticket.length > 0,
+    ) ||
+    new Set(body.selectedTickets).size !== body.selectedTickets.length
   ) {
     return jsonNoStore({ error: "Enter valid checkout details." }, 400);
   }
 
-  const lotteryId = isDatabaseId(lotteryIdValue);
+  const lotteryId = isDatabaseId(body.lotteryId);
   if (lotteryId === null) {
     return jsonNoStore({ error: "Invalid lottery." }, 400);
   }
+  const customerPhone = body.phoneNumber.trim();
 
-  let selectedTickets: unknown;
-  try {
-    selectedTickets = JSON.parse(selectedTicketsValue);
-  } catch {
-    return jsonNoStore({ error: "Invalid selected tickets." }, 400);
-  }
-  if (
-    !Array.isArray(selectedTickets) ||
-    selectedTickets.length === 0 ||
-    !selectedTickets.every(
-      (ticket): ticket is string =>
-        typeof ticket === "string" && ticket.length > 0,
-    ) ||
-    new Set(selectedTickets).size !== selectedTickets.length
-  ) {
-    return jsonNoStore({ error: "Select valid, unique tickets." }, 400);
-  }
-
-  let receiptFile: File | null = null;
-  if (receiptValue !== null) {
-    if (typeof receiptValue === "string" || !(receiptValue instanceof File)) {
-      return jsonNoStore({ error: "Invalid receipt image." }, 400);
-    }
-    if (
-      receiptValue.type !== "image/jpeg" ||
-      receiptValue.size === 0 ||
-      receiptValue.size > MAX_RECEIPT_SIZE
-    ) {
+  let receiptClaim: ReceiptUploadClaim | null = null;
+  if (body.receipt !== null && body.receipt !== undefined) {
+    if (!isReceiptUploadClaim(body.receipt)) {
       return jsonNoStore(
         {
           error:
-            "Receipt upload failed: choose a JPEG image smaller than 4 MB, or remove the optional receipt.",
+            "The receipt upload expired or is invalid. Upload it again or remove the optional receipt.",
         },
         400,
       );
     }
-    const signature = new Uint8Array(
-      await receiptValue.slice(0, 3).arrayBuffer(),
-    );
-    if (
-      signature[0] !== 0xff ||
-      signature[1] !== 0xd8 ||
-      signature[2] !== 0xff
-    ) {
-      return jsonNoStore(
-        {
-          error:
-            "Receipt upload failed: the image is not a valid JPEG. Try another image or remove the optional receipt.",
-        },
-        400,
-      );
-    }
-    receiptFile = receiptValue;
+    receiptClaim = body.receipt;
   }
 
   let orderSubmissionStarted = false;
   let cleanUpReceipt: () => Promise<string> = async () => "";
   try {
     const supabase = createSupabaseAdminClient();
-    let receiptPath: string | null = null;
     let receiptUploaded = false;
     let orderId: DatabaseId | null = null;
     let orderRef = "";
 
     cleanUpReceipt = async () => {
-      if (!receiptPath || !receiptUploaded) return "";
+      if (!receiptClaim || !receiptUploaded) return "";
       try {
         const { error } = await supabase.storage
           .from(RECEIPT_BUCKET)
-          .remove([receiptPath]);
+          .remove([receiptClaim.path]);
         if (!error) {
           receiptUploaded = false;
           return "";
@@ -238,6 +203,34 @@ export async function POST(request: Request) {
       return " The uploaded receipt could not be removed; contact support.";
     };
 
+    if (receiptClaim) {
+      const { data: receiptInfo, error: receiptError } = await supabase.storage
+        .from(RECEIPT_BUCKET)
+        .info(receiptClaim.path);
+      if (receiptError) {
+        return jsonNoStore(
+          {
+            error:
+              "Receipt upload could not be verified. Upload it again or remove the optional receipt.",
+          },
+          400,
+        );
+      }
+      receiptUploaded = true;
+      if (
+        receiptInfo.size !== receiptClaim.size ||
+        receiptInfo.contentType !== receiptClaim.contentType
+      ) {
+        const cleanupNote = await cleanUpReceipt();
+        return jsonNoStore(
+          {
+            error: `The uploaded receipt does not match the selected image.${cleanupNote}`,
+          },
+          400,
+        );
+      }
+    }
+
     const { data: lottery, error: lotteryError } = await supabase
       .from("lotteries")
       .select("id, ticket_price, total_tickets, prefix, status")
@@ -246,21 +239,32 @@ export async function POST(request: Request) {
 
     if (lotteryError) throw lotteryError;
     if (!lottery) {
-      return jsonNoStore({ error: "Lottery not found." }, 404);
+      const cleanupNote = await cleanUpReceipt();
+      return jsonNoStore(
+        { error: `Lottery not found.${cleanupNote}` },
+        404,
+      );
     }
     if (!["open", "active"].includes(lottery.status.toLowerCase())) {
+      const cleanupNote = await cleanUpReceipt();
       return jsonNoStore(
-        { error: "This lottery is closed and cannot accept orders." },
+        {
+          error: `This lottery is closed and cannot accept orders.${cleanupNote}`,
+        },
         409,
       );
     }
-    if (selectedTickets.length > lottery.total_tickets) {
-      return jsonNoStore({ error: "Invalid selected tickets." }, 400);
+    if (body.selectedTickets.length > lottery.total_tickets) {
+      const cleanupNote = await cleanUpReceipt();
+      return jsonNoStore(
+        { error: `Invalid selected tickets.${cleanupNote}` },
+        400,
+      );
     }
 
     const cleanPrefix = lottery.prefix.trim() || "R1";
     const ticketPrefix = `${cleanPrefix}${cleanPrefix.endsWith("-") ? "" : "-"}`;
-    for (const ticket of selectedTickets) {
+    for (const ticket of body.selectedTickets) {
       const ticketSuffix = ticket.slice(ticketPrefix.length);
       const ticketNumber = Number(ticketSuffix);
       if (
@@ -271,7 +275,11 @@ export async function POST(request: Request) {
         ticketNumber > lottery.total_tickets ||
         formatTicketNumber(ticketNumber, lottery.prefix) !== ticket
       ) {
-        return jsonNoStore({ error: "Selected tickets are invalid." }, 400);
+        const cleanupNote = await cleanUpReceipt();
+        return jsonNoStore(
+          { error: `Selected tickets are invalid.${cleanupNote}` },
+          400,
+        );
       }
     }
 
@@ -279,65 +287,27 @@ export async function POST(request: Request) {
       .from("tickets")
       .select("ticket_number")
       .eq("lottery_id", lottery.id)
-      .in("ticket_number", selectedTickets)
+      .in("ticket_number", body.selectedTickets)
       .neq("status", "rejected");
     if (ticketLookupError) throw ticketLookupError;
     if (existingTickets?.length) {
+      const cleanupNote = await cleanUpReceipt();
       return jsonNoStore(
         {
-          error:
-            "One of those ticket numbers was just taken. Refresh the ticket grid and choose another.",
+          error: `One of those ticket numbers was just taken. Refresh the ticket grid and choose another.${cleanupNote}`,
         },
         409,
       );
     }
 
-    const totalAmount = lottery.ticket_price * selectedTickets.length;
+    const totalAmount = lottery.ticket_price * body.selectedTickets.length;
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
       throw new Error("The lottery ticket price is invalid.");
     }
 
-    if (receiptFile) {
-      try {
-        await ensurePublicReceiptBucket(supabase);
-      } catch (error) {
-        console.error("Could not prepare receipt storage.", error);
-        return jsonNoStore(
-          {
-            error:
-              "Receipt upload failed because receipt storage is unavailable. Try again or remove the optional receipt.",
-          },
-          503,
-        );
-      }
-
-      receiptPath = `${Date.now()}-${randomUUID()}.jpg`;
-      receiptUploaded = true;
-      const { error: uploadError } = await supabase.storage
-        .from(RECEIPT_BUCKET)
-        .upload(receiptPath, receiptFile, {
-          cacheControl: "3600",
-          contentType: "image/jpeg",
-          upsert: false,
-        });
-      if (uploadError) {
-        console.error("Could not upload customer receipt.", {
-          code: uploadError.name,
-          message: uploadError.message,
-        });
-        const cleanupNote = await cleanUpReceipt();
-        return jsonNoStore(
-          {
-            error: `Receipt upload failed: ${uploadError.message}. Try again or remove the optional receipt.${cleanupNote}`,
-          },
-          502,
-        );
-      }
-    }
-
-    const receiptUrl = receiptPath
-      ? supabase.storage.from(RECEIPT_BUCKET).getPublicUrl(receiptPath).data
-          .publicUrl
+    const receiptUrl = receiptClaim
+      ? supabase.storage.from(RECEIPT_BUCKET).getPublicUrl(receiptClaim.path)
+          .data.publicUrl
       : null;
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -348,10 +318,10 @@ export async function POST(request: Request) {
         .insert({
           order_ref: orderRef,
           lottery_id: lottery.id,
-          customer_name: fullName.trim(),
-          customer_phone: phoneNumber.trim(),
-          payment_method: paymentMethod,
-          transaction_ref: transactionRef.trim(),
+          customer_name: body.fullName.trim(),
+          customer_phone: customerPhone,
+          payment_method: body.paymentMethod,
+          transaction_ref: body.transactionRef.trim(),
           receipt_url: receiptUrl,
           total_amount: totalAmount,
           agent_code: null,
@@ -398,11 +368,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const ticketRows = selectedTickets.map((ticketNumber) => ({
+    const ticketRows = body.selectedTickets.map((ticketNumber) => ({
       order_id: orderId,
       lottery_id: lottery.id,
       ticket_number: ticketNumber,
-      customer_phone: phoneNumber.trim(),
+      customer_phone: customerPhone,
       status: "pending",
     }));
     const { error: ticketsError } = await supabase
