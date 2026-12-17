@@ -1,6 +1,19 @@
 import { jsonNoStore } from "@/lib/api-response";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
+type CustomerOrder = {
+  id: number | string;
+  order_ref: string;
+  lottery_id: number | string;
+  customer_name: string;
+  customer_phone: string;
+  payment_method: string;
+  total_amount: number;
+  status: string;
+  rejection_reason: string | null;
+  created_at: string;
+};
+
 function getPhoneSearchValues(phone: string) {
   const trimmed = phone.trim();
   const digits = trimmed.replace(/\D/g, "");
@@ -59,55 +72,93 @@ export async function POST(request: Request) {
 
   try {
     const supabase = createSupabaseAdminClient();
-    const { data: order, error: orderError } = await supabase
+    const { data: matchedOrder, error: matchedOrderError } = await supabase
       .from("orders")
-      .select(
-        "id, order_ref, lottery_id, customer_name, customer_phone, payment_method, total_amount, status, created_at",
-      )
+      .select("id")
       .in("customer_phone", phoneValues)
       .ilike("order_ref", orderRef)
       .maybeSingle();
-    if (orderError) {
-      throw new Error(`Could not load customer order: ${orderError.message}`);
+    if (matchedOrderError) {
+      throw new Error(
+        `Could not verify customer order: ${matchedOrderError.message}`,
+      );
     }
-    if (!order) return jsonNoStore({ orders: [] });
+    if (!matchedOrder) return jsonNoStore({ orders: [] });
 
-    const ticketRows = [];
-    for (let offset = 0; ; offset += 500) {
+    const { data: orders, error: ordersError } = await supabase
+      .from("orders")
+      .select(
+        "id, order_ref, lottery_id, customer_name, customer_phone, payment_method, total_amount, status, rejection_reason, created_at",
+      )
+      .in("customer_phone", phoneValues)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (ordersError) {
+      throw new Error(`Could not load customer orders: ${ordersError.message}`);
+    }
+
+    const customerOrders = (orders ?? []) as unknown as CustomerOrder[];
+    const orderIds = customerOrders.map((order) => order.id);
+    const lotteryIds = Array.from(
+      new Set(customerOrders.map((order) => order.lottery_id)),
+    );
+    const ticketsByOrder = new Map<string, typeof ticketRows>();
+    let ticketRows: {
+      id: number | string;
+      order_id: number | string;
+      lottery_id: number | string;
+      ticket_number: string;
+      customer_phone: string;
+      status: string;
+    }[] = [];
+
+    if (orderIds.length > 0) {
       const { data, error } = await supabase
         .from("tickets")
         .select(
           "id, order_id, lottery_id, ticket_number, customer_phone, status",
         )
-        .eq("order_id", order.id)
-        .neq("status", "rejected")
-        .range(offset, offset + 499);
+        .in("order_id", orderIds);
       if (error) {
         throw new Error(`Could not load customer tickets: ${error.message}`);
       }
-      ticketRows.push(...(data ?? []));
-      if ((data ?? []).length < 500) break;
+      ticketRows = data ?? [];
     }
 
-    const { data: lottery, error: lotteryError } = await supabase
-      .from("lotteries")
-      .select("id, title, status, draw_date")
-      .eq("id", order.lottery_id)
-      .maybeSingle();
-    if (lotteryError) {
-      throw new Error(`Could not load lottery details: ${lotteryError.message}`);
+    for (const ticket of ticketRows) {
+      const orderKey = String(ticket.order_id);
+      const orderTickets = ticketsByOrder.get(orderKey) ?? [];
+      orderTickets.push(ticket);
+      ticketsByOrder.set(orderKey, orderTickets);
     }
+
+    const { data: lotteries, error: lotteriesError } =
+      lotteryIds.length > 0
+        ? await supabase
+            .from("lotteries")
+            .select("id, title, status, draw_date")
+            .in("id", lotteryIds)
+        : { data: [], error: null };
+    if (lotteriesError) {
+      throw new Error(
+        `Could not load lottery details: ${lotteriesError.message}`,
+      );
+    }
+    const lotteriesById = new Map(
+      (lotteries ?? []).map((lottery) => [String(lottery.id), lottery]),
+    );
 
     return jsonNoStore({
-      orders: [
-        {
+      orders: customerOrders.map((order) => {
+        const lottery = lotteriesById.get(String(order.lottery_id));
+        return {
           ...order,
           lottery_title: lottery?.title ?? `Lottery ${order.lottery_id}`,
           lottery_status: lottery?.status ?? "unknown",
           draw_date: lottery?.draw_date ?? "",
-          tickets: ticketRows,
-        },
-      ],
+          tickets: ticketsByOrder.get(String(order.id)) ?? [],
+        };
+      }),
     });
   } catch (error) {
     console.error("Could not complete customer ticket lookup.", error);

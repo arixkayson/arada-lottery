@@ -24,7 +24,7 @@ import type {
 } from "../../../lib/database.types";
 
 type PortalTab = "tickets" | "check";
-type TicketFilter = "all" | "active" | "pending";
+type TicketFilter = "all" | "active" | "pending" | "rejected";
 type PortalToast = {
   id: string;
   title: string;
@@ -57,18 +57,24 @@ type PortalOrder = Pick<
   | "status"
   | "created_at"
 > & {
+  rejection_reason: string | null;
   lottery_title: string;
   lottery_status: string;
   draw_date: string;
   tickets: PortalTicket[];
 };
 
-async function fetchCustomerOrders(phone: string, orderRef: string) {
+async function fetchCustomerOrders(
+  phone: string,
+  orderRef: string,
+  signal?: AbortSignal,
+) {
   const response = await fetch("/api/tickets/lookup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     cache: "no-store",
     body: JSON.stringify({ phone, order_ref: orderRef }),
+    signal,
   });
   const result = (await response.json()) as {
     orders?: PortalOrder[];
@@ -437,6 +443,8 @@ export default function MyTicketsPage() {
     }
   }, [recentSnapshot]);
   const [orders, setOrders] = useState<PortalOrder[]>([]);
+  const [loadingLookup, setLoadingLookup] = useState(false);
+  const [lookupSequence, setLookupSequence] = useState(0);
   const [loadedPhone, setLoadedPhone] = useState("");
   const [loadedOrderRef, setLoadedOrderRef] = useState("");
   const [databaseError, setDatabaseError] = useState("");
@@ -469,6 +477,8 @@ export default function MyTicketsPage() {
   const [ticketNotFound, setTicketNotFound] = useState(false);
   const [downloadError, setDownloadError] = useState("");
   const phoneInputTouched = useRef(false);
+  const lookupControllerRef = useRef<AbortController | null>(null);
+  const startedLookupRef = useRef<string | null>(null);
   const recentPhones = recentData.phones;
   const queryParams = useMemo(
     () => new URLSearchParams(locationSnapshot),
@@ -562,7 +572,7 @@ export default function MyTicketsPage() {
   const ticketCount = phoneOrders
     .filter((order) => order.status.toLowerCase() !== "rejected")
     .reduce(
-      (total, order) => total + order.tickets.length,
+      (total, order) => total + (order.tickets?.length ?? 0),
       0,
     );
   const activeCount = phoneOrders.reduce(
@@ -580,23 +590,31 @@ export default function MyTicketsPage() {
     0,
   );
 
-  const filteredOrders = phoneOrders.filter((order) => {
-    if (
-      filter !== "all" &&
-      order.status.toLowerCase() !== filter &&
-      !order.tickets.some((ticket) => ticket.status.toLowerCase() === filter)
-    ) {
-      return false;
-    }
-    return (
-      !ticketSearch ||
-      order.tickets.some((ticket) =>
-        ticket.ticket_number
-          .toLowerCase()
-          .includes(ticketSearch.trim().toLowerCase()),
-      )
+  const filteredOrders = phoneOrders
+    .filter((order) => {
+      if (
+        filter !== "all" &&
+        order.status.toLowerCase() !== filter &&
+        !order.tickets.some(
+          (ticket) => ticket.status.toLowerCase() === filter,
+        )
+      ) {
+        return false;
+      }
+      return (
+        !ticketSearch ||
+        order.tickets.some((ticket) =>
+          ticket.ticket_number
+            .toLowerCase()
+            .includes(ticketSearch.trim().toLowerCase()),
+        )
+      );
+    })
+    .sort(
+      (first, second) =>
+        new Date(second.created_at).getTime() -
+        new Date(first.created_at).getTime(),
     );
-  });
   const groupedOrders = filteredOrders.reduce((groups, order) => {
     const groupKey = String(order.lottery_id);
     const group = groups.get(groupKey) ?? [];
@@ -664,38 +682,60 @@ export default function MyTicketsPage() {
   }
 
   useEffect(() => {
-    if (!normalizedSearchPhone || !searchedOrderRef.trim()) return;
-    let cancelled = false;
-
-    async function loadCustomerOrders() {
-      try {
-        const customerOrders = await fetchCustomerOrders(
-          searchedPhone,
-          searchedOrderRef,
-        );
-        if (cancelled) return;
-        setOrders(customerOrders);
-        setDatabaseError("");
-        setLoadedPhone(normalizedSearchPhone);
-        setLoadedOrderRef(searchedOrderRef.trim());
-      } catch (error) {
-        if (cancelled) return;
-        setOrders([]);
-        setDatabaseError(
-          error instanceof Error
-            ? error.message
-            : "Could not connect to the ticket service. Please try again.",
-        );
-        setLoadedPhone(normalizedSearchPhone);
-        setLoadedOrderRef(searchedOrderRef.trim());
-      }
+    if (!normalizedSearchPhone || !searchedOrderRef.trim()) {
+      setLoadingLookup(false);
+      return;
     }
 
-    void loadCustomerOrders();
+    const requestKey = `${lookupSequence}:${normalizedSearchPhone}:${searchedOrderRef
+      .trim()
+      .toLowerCase()}`;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      if (startedLookupRef.current === requestKey) return;
+      startedLookupRef.current = requestKey;
+      lookupControllerRef.current = controller;
+      setLoadingLookup(true);
+
+      void fetchCustomerOrders(
+        normalizedSearchPhone,
+        searchedOrderRef,
+        controller.signal,
+      )
+        .then((customerOrders) => {
+          if (controller.signal.aborted) return;
+          setOrders(customerOrders);
+          setDatabaseError("");
+          setLoadedPhone(normalizedSearchPhone);
+          setLoadedOrderRef(searchedOrderRef.trim());
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setOrders([]);
+          setDatabaseError(
+            error instanceof Error
+              ? error.message
+              : "Could not connect to the ticket service. Please try again.",
+          );
+          setLoadedPhone(normalizedSearchPhone);
+          setLoadedOrderRef(searchedOrderRef.trim());
+        })
+        .finally(() => {
+          if (lookupControllerRef.current === controller) {
+            lookupControllerRef.current = null;
+            setLoadingLookup(false);
+          }
+        });
+    }, 0);
+
     return () => {
-      cancelled = true;
+      window.clearTimeout(timeout);
+      controller.abort();
+      if (lookupControllerRef.current === controller) {
+        lookupControllerRef.current = null;
+      }
     };
-  }, [normalizedSearchPhone, searchedPhone, searchedOrderRef]);
+  }, [lookupSequence, normalizedSearchPhone, searchedOrderRef]);
 
   function searchByPhone(phone: string, orderRef: string) {
     const trimmedPhone = phone.trim();
@@ -705,6 +745,8 @@ export default function MyTicketsPage() {
     setSearchedPhoneOverride(trimmedPhone);
     setOrderRefInputOverride(trimmedOrderRef);
     setSearchedOrderRefOverride(trimmedOrderRef);
+    setLoadingLookup(false);
+    setLookupSequence((current) => current + 1);
     setLoadedPhone("");
     setLoadedOrderRef("");
     setOrders([]);
@@ -1135,7 +1177,8 @@ export default function MyTicketsPage() {
                   className="flex flex-wrap gap-2"
                   role="group"
                 >
-                  {(["all", "active", "pending"] as const).map((value) => (
+                  {(["all", "active", "pending", "rejected"] as const).map(
+                    (value) => (
                     <button
                       key={value}
                       type="button"
@@ -1149,7 +1192,8 @@ export default function MyTicketsPage() {
                     >
                       {value === "all" ? "All" : value}
                     </button>
-                  ))}
+                    ),
+                  )}
                 </div>
                 <label className="relative block sm:w-64">
                   <span className="sr-only">Search ticket number</span>
@@ -1166,6 +1210,14 @@ export default function MyTicketsPage() {
               {!searchedPhone ? (
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
                   Search by phone number to view ticket orders.
+                </p>
+              ) : loadingLookup ? (
+                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                  Loading your tickets...
+                </p>
+              ) : !searchedOrderRef.trim() ? (
+                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                  Enter your order reference to view ticket orders.
                 </p>
               ) : !ordersReady && !databaseError ? (
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
@@ -1245,10 +1297,21 @@ export default function MyTicketsPage() {
                                 (item) =>
                                   String(item.order.id) === String(order.id),
                               );
-                              if (orderTickets.length === 0) return null;
+                              if (ticketSearch && orderTickets.length === 0) {
+                                return null;
+                              }
+                              const rejected =
+                                order.status.toLowerCase() === "rejected";
 
                               return (
-                                <div key={order.id} className="p-4">
+                                <div
+                                  key={order.id}
+                                  className={
+                                    rejected
+                                      ? "border-l-4 border-rose-400 bg-rose-50/40 p-4"
+                                      : "p-4"
+                                  }
+                                >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <p className="min-w-0 break-all text-xs text-gray-500">
                                       Order reference:{" "}
@@ -1258,23 +1321,34 @@ export default function MyTicketsPage() {
                                     </p>
                                     <span
                                       className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${
-                                        order.status.toLowerCase() === "pending"
+                                        rejected
+                                          ? "bg-rose-50 text-rose-800"
+                                          : order.status.toLowerCase() ===
+                                              "pending"
                                           ? "bg-amber-50 text-amber-800"
                                           : "bg-emerald-50 text-emerald-800"
                                       }`}
                                     >
-                                      {order.status}
+                                      {rejected
+                                        ? "Rejected"
+                                        : order.status}
                                     </span>
                                     <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800">
-                                      {order.tickets.length}{" "}
-                                      {order.tickets.length === 1
-                                        ? "Ticket"
-                                        : "Tickets"}
+                                      {order.tickets.length} Ticket
+                                      {order.tickets.length === 1 ? "" : "s"}
                                     </span>
                                   </div>
                                   <p className="mt-1 text-xs text-gray-500">
                                     Payment method: {order.payment_method}
                                   </p>
+
+                                  {rejected && (
+                                    <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2.5 text-xs leading-5 text-rose-800">
+                                      Rejection reason:{" "}
+                                      {order.rejection_reason?.trim() ||
+                                        "Payment could not be verified"}
+                                    </p>
+                                  )}
 
                                   {order.status.toLowerCase() === "pending" && (
                                     <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800">
