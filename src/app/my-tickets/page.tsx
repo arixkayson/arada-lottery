@@ -37,6 +37,7 @@ type TicketCheckResult = {
   tickets: string[];
   matchedBy: "ticket" | "reference";
 };
+const CHECKOUT_PHONE_SESSION_KEY = "arada:checkout-phone";
 
 type PortalTicket = Pick<
   TicketRow,
@@ -131,6 +132,22 @@ function getLocationSnapshot() {
 }
 
 function getServerLocationSnapshot() {
+  return "";
+}
+
+function subscribeToCheckoutPhone() {
+  return () => {};
+}
+
+function getCheckoutPhoneSnapshot() {
+  try {
+    return window.sessionStorage.getItem(CHECKOUT_PHONE_SESSION_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function getServerCheckoutPhoneSnapshot() {
   return "";
 }
 
@@ -350,6 +367,11 @@ export default function MyTicketsPage() {
     getLocationSnapshot,
     getServerLocationSnapshot,
   );
+  const checkoutPhone = useSyncExternalStore(
+    subscribeToCheckoutPhone,
+    getCheckoutPhoneSnapshot,
+    getServerCheckoutPhoneSnapshot,
+  );
   const recentData = useMemo(() => {
     if (
       recentSnapshot === SERVER_RECENT_SNAPSHOT ||
@@ -410,9 +432,8 @@ export default function MyTicketsPage() {
     () => new URLSearchParams(locationSnapshot),
     [locationSnapshot],
   );
-  const queryPhone = queryParams.get("phone")?.trim() ?? "";
-  const searchedPhone = searchedPhoneOverride ?? queryPhone;
-  const phoneInput = phoneInputOverride ?? queryPhone;
+  const searchedPhone = searchedPhoneOverride ?? checkoutPhone;
+  const phoneInput = phoneInputOverride ?? checkoutPhone;
   const orderSentFromQuery = queryParams.get("orderSent") === "1";
   const normalizedSearchPhone = normalizePhone(searchedPhone);
   const ordersReady =
@@ -436,7 +457,8 @@ export default function MyTicketsPage() {
     const isOrderArrival =
       orderSentFromQuery &&
       searchedPhoneOverride === null &&
-      normalizePhone(queryPhone) === normalizedSearchPhone;
+      Boolean(checkoutPhone) &&
+      normalizePhone(checkoutPhone) === normalizedSearchPhone;
     if (isOrderArrival) {
       const requestedCount = Number(queryParams.get("count"));
       const latestOrder = [...phoneOrders].sort((a, b) =>
@@ -471,7 +493,7 @@ export default function MyTicketsPage() {
     ordersReady,
     phoneOrders,
     queryParams,
-    queryPhone,
+    checkoutPhone,
     searchedPhone,
     searchedPhoneOverride,
   ]);
@@ -529,7 +551,14 @@ export default function MyTicketsPage() {
 
   useEffect(() => {
     function prefillFromUser(user: User | null) {
-      if (queryPhone || phoneInputTouched.current || !user) return;
+      if (
+        orderSentFromQuery ||
+        checkoutPhone ||
+        phoneInputTouched.current ||
+        !user
+      ) {
+        return;
+      }
       const phone = user.user_metadata.phone ?? user.phone;
       if (typeof phone === "string" && phone.trim()) {
         setPhoneInputOverride((current) => current ?? phone.trim());
@@ -557,7 +586,7 @@ export default function MyTicketsPage() {
     });
 
     return () => subscription.unsubscribe();
-  }, [queryPhone]);
+  }, [checkoutPhone, orderSentFromQuery]);
 
   function downloadCustomerTicket(order: PortalOrder, ticket: PortalTicket) {
     setDownloadError("");
@@ -621,6 +650,14 @@ export default function MyTicketsPage() {
     setTicketNotFound(false);
     setCheckError("");
     setToastOverride(null);
+    try {
+      window.sessionStorage.removeItem(CHECKOUT_PHONE_SESSION_KEY);
+    } catch (error) {
+      console.error("Could not clear the checkout phone for this session.", {
+        message:
+          error instanceof Error ? error.message : "Unknown storage error",
+      });
+    }
 
     try {
       saveRecentPhone(trimmedPhone);
@@ -652,6 +689,14 @@ export default function MyTicketsPage() {
     setTicketCheckResults([]);
     setTicketNotFound(false);
     setToastOverride([]);
+    try {
+      window.sessionStorage.removeItem(CHECKOUT_PHONE_SESSION_KEY);
+    } catch (error) {
+      console.error("Could not clear the checkout phone for this session.", {
+        message:
+          error instanceof Error ? error.message : "Unknown storage error",
+      });
+    }
   }
 
   function clearRecent() {

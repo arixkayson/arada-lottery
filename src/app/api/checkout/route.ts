@@ -6,6 +6,10 @@ import {
   getReceiptMimeType,
   RECEIPT_MAX_SIZE,
 } from "@/lib/receipt-file";
+import {
+  isValidEthiopianPhone,
+  normalizeEthiopianPhone,
+} from "@/lib/phone-auth";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import {
   RECEIPT_BUCKET,
@@ -153,11 +157,24 @@ export async function POST(request: Request) {
     return jsonNoStore({ error: "Enter valid checkout details." }, 400);
   }
 
+  if (body.selectedTickets.length > 10) {
+    return jsonNoStore(
+      { error: "You can purchase a maximum of 10 tickets per order." },
+      400,
+    );
+  }
+
   const lotteryId = isDatabaseId(body.lotteryId);
   if (lotteryId === null) {
     return jsonNoStore({ error: "Invalid lottery." }, 400);
   }
-  const customerPhone = body.phoneNumber.trim();
+  const customerPhone = normalizeEthiopianPhone(body.phoneNumber.trim());
+  if (!isValidEthiopianPhone(customerPhone)) {
+    return jsonNoStore(
+      { error: "Enter a valid Ethiopian mobile number." },
+      400,
+    );
+  }
 
   let receiptClaim: ReceiptUploadClaim | null = null;
   if (body.receipt !== null && body.receipt !== undefined) {

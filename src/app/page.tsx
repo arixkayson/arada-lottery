@@ -20,7 +20,7 @@ type HomeLottery = Pick<
 >;
 type CheckResult =
   | {
-      kind: "winner" | "valid";
+      kind: "winner" | "valid" | "pending";
       status: string;
       orderStatus: string;
       orderRef: string;
@@ -193,14 +193,17 @@ export default function Home() {
         return;
       }
 
+      const ticketStatus = ticket.status.toLowerCase();
+      const orderStatus = order.status.toLowerCase();
+      const isPending =
+        ticketStatus === "pending" || orderStatus === "pending";
+      const isWinner =
+        ticketStatus === "active" &&
+        ["approved", "active"].includes(orderStatus) &&
+        lottery?.winning_ticket?.toUpperCase() ===
+          ticket.ticket_number.toUpperCase();
       setResult({
-        kind:
-          ticket.status.toLowerCase() === "active" &&
-          order.status.toLowerCase() === "active" &&
-          lottery?.winning_ticket?.toUpperCase() ===
-            ticket.ticket_number.toUpperCase()
-            ? "winner"
-            : "valid",
+        kind: isPending ? "pending" : isWinner ? "winner" : "valid",
         status: ticket.status,
         orderStatus: order.status,
         orderRef: order.order_ref,
@@ -445,26 +448,49 @@ export default function Home() {
           </div>
         </form>
 
-        {(result?.kind === "winner" || result?.kind === "valid") && (
+        {(result?.kind === "winner" ||
+          result?.kind === "valid" ||
+          result?.kind === "pending") && (
           <div
             role="status"
-            className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800"
+            className={`mt-5 flex items-center gap-3 rounded-xl border p-4 ${
+              result.kind === "pending"
+                ? "border-amber-200 bg-amber-50 text-amber-900"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
           >
-            <span className="flex size-9 items-center justify-center rounded-full bg-emerald-100">
+            <span
+              className={`flex size-9 items-center justify-center rounded-full ${
+                result.kind === "pending"
+                  ? "bg-amber-100"
+                  : "bg-emerald-100"
+              }`}
+            >
               <TrophyIcon
                 className={`size-5 ${
                   result.kind === "winner"
                     ? "text-amber-500"
-                    : "text-emerald-700"
+                    : result.kind === "pending"
+                      ? "text-amber-700"
+                      : "text-emerald-700"
                 }`}
               />
             </span>
             <div>
-              <p className="font-semibold capitalize">{result.kind}</p>
+              <p className="font-semibold">
+                {result.kind === "pending"
+                  ? "Pending Verification"
+                  : result.kind}
+              </p>
               <p className="text-sm">
                 {result.orderRef} · Ticket {result.status} · Order{" "}
                 {result.orderStatus}
               </p>
+              {result.kind === "pending" && (
+                <p className="mt-1 text-sm">
+                  Your payment is awaiting verification.
+                </p>
+              )}
             </div>
           </div>
         )}

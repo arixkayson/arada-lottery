@@ -340,8 +340,20 @@ export default function CheckoutModal({
         throw new Error(result.error ?? "Could not complete your purchase.");
       }
 
+      try {
+        window.sessionStorage.setItem(
+          "arada:checkout-phone",
+          phoneNumber.trim(),
+        );
+      } catch (error) {
+        console.error("Could not save the checkout phone for this session.", {
+          message:
+            error instanceof Error ? error.message : "Unknown storage error",
+        });
+      }
+
       router.push(
-        `/my-tickets?orderSent=1&phone=${encodeURIComponent(phoneNumber.trim())}&count=${selectedTickets.length}`,
+        `/my-tickets?orderSent=1&count=${selectedTickets.length}`,
       );
     } catch (error) {
       const message =
