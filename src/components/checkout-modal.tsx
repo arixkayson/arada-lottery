@@ -4,7 +4,6 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { User } from "@supabase/supabase-js";
 import { siteConfig } from "@/config/site";
 import { supabase } from "../../lib/supabase";
 import type { DatabaseId } from "../../lib/database.types";
@@ -109,6 +108,66 @@ function isOrderReferenceViolation(error: {
 
 const MAX_RECEIPT_SIZE = 5 * 1024 * 1024;
 
+async function compressReceiptImage(file: File) {
+  const imageUrl = URL.createObjectURL(file);
+
+  try {
+    const image = new window.Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () =>
+        reject(
+          new Error(
+            "This image could not be opened. Choose a JPEG or PNG receipt.",
+          ),
+        );
+      image.src = imageUrl;
+    });
+
+    const largestDimension = Math.max(image.naturalWidth, image.naturalHeight);
+    if (!largestDimension) {
+      throw new Error("This image has invalid dimensions.");
+    }
+
+    for (const maxDimension of [1920, 1440, 1080, 810, 608]) {
+      const scale = Math.min(1, maxDimension / largestDimension);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) {
+        throw new Error("Could not prepare this receipt image.");
+      }
+
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of [0.82, 0.68, 0.54]) {
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/jpeg", quality),
+        );
+        if (!blob) {
+          throw new Error("Could not compress this receipt image.");
+        }
+        if (blob.size <= MAX_RECEIPT_SIZE) {
+          const baseName = file.name.replace(/\.[^.]+$/, "") || "receipt";
+          return new File([blob], `${baseName}.jpg`, {
+            type: "image/jpeg",
+            lastModified: Date.now(),
+          });
+        }
+      }
+    }
+
+    throw new Error(
+      "This image is still too large after compression. Choose a smaller image or remove it to continue without a receipt.",
+    );
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
+
 export default function CheckoutModal({
   selectedTickets,
   totalAmount,
@@ -127,7 +186,10 @@ export default function CheckoutModal({
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [orderError, setOrderError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const receiptPreviewUrl = useRef<string | null>(null);
+  const receiptInputRef = useRef<HTMLInputElement | null>(null);
+  const submittingRef = useRef(false);
   const activeMethod = paymentMethods[paymentMethod];
 
   useEffect(() => {
@@ -135,7 +197,7 @@ export default function CheckoutModal({
     document.body.style.overflow = "hidden";
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !submittingRef.current) onClose();
     }
 
     window.addEventListener("keydown", handleKeyDown);
@@ -144,43 +206,6 @@ export default function CheckoutModal({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [onClose]);
-
-  useEffect(() => {
-    function prefillFromUser(user: User | null) {
-      if (!user) return;
-      const fullName =
-        user.user_metadata.full_name ?? user.user_metadata.name;
-      const phone = user.user_metadata.phone ?? user.phone;
-      if (typeof fullName === "string" && fullName.trim()) {
-        setFullName((current) => current || fullName.trim());
-      }
-      if (typeof phone === "string" && phone.trim()) {
-        setPhoneNumber((current) => current || phone.trim());
-      }
-    }
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      prefillFromUser(session?.user ?? null);
-    });
-
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (error) {
-        console.error("Could not read the signed-in customer profile.", {
-          message: error.message,
-        });
-        return;
-      }
-      prefillFromUser(data.session?.user ?? null);
-    }).catch((error: unknown) => {
-      console.error("Could not read the signed-in customer profile.", {
-        message: error instanceof Error ? error.message : "Unknown error",
-      });
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
 
   useEffect(
     () => () => {
@@ -210,18 +235,22 @@ export default function CheckoutModal({
       setOrderError("Upload an image file for your payment receipt.");
       return;
     }
-    if (file.size > MAX_RECEIPT_SIZE) {
-      input.value = "";
-      setReceiptFile(null);
-      setReceiptPreview(null);
-      setOrderError("Receipt image must be 5 MB or smaller.");
-      return;
-    }
-
     const previewUrl = URL.createObjectURL(file);
     receiptPreviewUrl.current = previewUrl;
     setReceiptFile(file);
     setReceiptPreview(previewUrl);
+    input.value = "";
+  }
+
+  function removeReceipt() {
+    if (receiptPreviewUrl.current) {
+      URL.revokeObjectURL(receiptPreviewUrl.current);
+      receiptPreviewUrl.current = null;
+    }
+    setReceiptFile(null);
+    setReceiptPreview(null);
+    setOrderError("");
+    if (receiptInputRef.current) receiptInputRef.current.value = "";
   }
 
   async function copyDestination() {
@@ -239,161 +268,194 @@ export default function CheckoutModal({
   async function confirmPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (submittingRef.current) return;
     if (!fullName.trim() || !phoneNumber.trim() || !reference.trim()) {
       setOrderError("Enter your name, phone number, and transaction reference.");
       return;
     }
-    if (receiptFile && receiptFile.size > MAX_RECEIPT_SIZE) {
-      setOrderError("Receipt image must be 5 MB or smaller.");
-      return;
-    }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setOrderError("");
 
     let uploadedReceiptPath: string | null = null;
+    let receiptUploaded = false;
     let receiptUrl: string | null = null;
-    if (receiptFile) {
-      const extension =
-        receiptFile.name
-          .split(".")
-          .pop()
-          ?.toLowerCase()
-          .replace(/[^a-z0-9]/g, "") || "image";
-      uploadedReceiptPath = `${Date.now()}-${crypto.randomUUID()}.${extension}`;
-      const { error: uploadError } = await supabase.storage
-        .from("receipts")
-        .upload(uploadedReceiptPath, receiptFile, {
-          cacheControl: "3600",
-          contentType: receiptFile.type,
-          upsert: false,
-        });
-
-      if (uploadError) {
-        console.error("Could not upload payment receipt.", {
-          code: uploadError.name,
-        });
-        setOrderError(`Receipt upload failed: ${uploadError.message}`);
-        setSubmitting(false);
-        return;
-      }
-      receiptUrl = supabase.storage
-        .from("receipts")
-        .getPublicUrl(uploadedReceiptPath).data.publicUrl;
-    }
 
     async function cleanUpReceipt() {
-      if (!uploadedReceiptPath) return "";
-      const { error } = await supabase.storage
-        .from("receipts")
-        .remove([uploadedReceiptPath]);
-      if (!error) return "";
-      console.error("Could not clean up an uploaded payment receipt.", {
-        code: error.name,
-      });
+      if (!uploadedReceiptPath || !receiptUploaded) return "";
+      try {
+        const { error } = await supabase.storage
+          .from("receipts")
+          .remove([uploadedReceiptPath]);
+        if (!error) {
+          receiptUploaded = false;
+          return "";
+        }
+        console.error("Could not clean up an uploaded payment receipt.", {
+          code: error.name,
+        });
+      } catch (error) {
+        console.error("Could not clean up an uploaded payment receipt.", {
+          message:
+            error instanceof Error ? error.message : "Unknown storage error",
+        });
+      }
       return " The uploaded receipt could not be removed; contact support.";
     }
 
     let orderId: DatabaseId | null = null;
     let orderRef = "";
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      orderRef = generateOrderReference();
-      const { data, error } = await supabase
-        .from("orders")
-        .insert({
-          order_ref: orderRef,
-          lottery_id: lotteryId,
-          customer_name: fullName.trim(),
-          customer_phone: phoneNumber.trim(),
-          payment_method: paymentMethod,
-          transaction_ref: reference.trim(),
-          receipt_url: receiptUrl,
-          total_amount: totalAmount,
-          agent_code: null,
-          status: "pending",
-        })
-        .select("id")
-        .single();
+    let orderSubmissionStarted = false;
+    try {
+      if (receiptFile) {
+        setUploadingReceipt(true);
+        let compressedReceipt: File;
+        try {
+          compressedReceipt = await compressReceiptImage(receiptFile);
+        } catch (error) {
+          throw new Error(
+            `Could not prepare the receipt: ${error instanceof Error ? error.message : "unsupported image"}`,
+          );
+        }
 
-      if (!error && data) {
-        orderId = data.id;
-        break;
+        uploadedReceiptPath = `${Date.now()}-${crypto.randomUUID()}.jpg`;
+        try {
+          const { error: uploadError } = await supabase.storage
+            .from("receipts")
+            .upload(uploadedReceiptPath, compressedReceipt, {
+              cacheControl: "3600",
+              contentType: compressedReceipt.type,
+              upsert: false,
+            });
+          if (uploadError) throw uploadError;
+        } catch (error) {
+          throw new Error(
+            `Receipt upload failed: ${error instanceof Error ? error.message : "storage request failed"}. Try again or remove the optional receipt and complete purchase without it.`,
+          );
+        }
+        receiptUploaded = true;
+        receiptUrl = supabase.storage
+          .from("receipts")
+          .getPublicUrl(uploadedReceiptPath).data.publicUrl;
+        setUploadingReceipt(false);
       }
 
-      if (
-        error &&
-        isOrderReferenceViolation(error)
-      ) {
-        continue;
-      }
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        orderRef = generateOrderReference();
+        orderSubmissionStarted = true;
+        const { data, error } = await supabase
+          .from("orders")
+          .insert({
+            order_ref: orderRef,
+            lottery_id: lotteryId,
+            customer_name: fullName.trim(),
+            customer_phone: phoneNumber.trim(),
+            payment_method: paymentMethod,
+            transaction_ref: reference.trim(),
+            receipt_url: receiptUrl,
+            total_amount: totalAmount,
+            agent_code: null,
+            status: "pending",
+          })
+          .select("id")
+          .single();
 
-      if (error && isTransactionReferenceViolation(error)) {
+        if (!error && data) {
+          orderId = data.id;
+          break;
+        }
+
+        if (error && isOrderReferenceViolation(error)) continue;
+
+        if (error && isTransactionReferenceViolation(error)) {
+          const cleanupNote = await cleanUpReceipt();
+          setOrderError(
+            `This transaction reference has already been submitted.${cleanupNote}`,
+          );
+          return;
+        }
+
         const cleanupNote = await cleanUpReceipt();
         setOrderError(
-          `This transaction reference has already been submitted.${cleanupNote}`,
+          `${error?.message ?? "The order could not be created. Please try again."}${cleanupNote}`,
         );
-        setSubmitting(false);
         return;
       }
 
-      const cleanupNote = await cleanUpReceipt();
-      setOrderError(
-        `${error?.message ?? "The order could not be created. Please try again."}${cleanupNote}`,
-      );
-      setSubmitting(false);
-      return;
-    }
-
-    if (orderId === null) {
-      const cleanupNote = await cleanUpReceipt();
-      setOrderError(
-        `Could not generate a unique order reference. Try again.${cleanupNote}`,
-      );
-      setSubmitting(false);
-      return;
-    }
-
-    const createdOrderId = orderId;
-    const ticketRows = selectedTickets.map((ticketNumber) => ({
-      order_id: createdOrderId,
-      lottery_id: lotteryId,
-      ticket_number: ticketNumber,
-      customer_phone: phoneNumber.trim(),
-      status: "pending",
-    }));
-    const { error: ticketsError } = await supabase
-      .from("tickets")
-      .insert(ticketRows);
-
-    if (ticketsError) {
-      const duplicateTicket = isUniqueViolation(ticketsError);
-      const friendlyError = duplicateTicket
-        ? "One of those ticket numbers was just taken. Choose another available number and refresh the ticket grid."
-        : "Could not save the selected tickets. Please try again.";
-      const { error: cleanupError } = await supabase
-        .from("orders")
-        .delete()
-        .eq("id", createdOrderId);
-      const receiptCleanupNote = await cleanUpReceipt();
-
-      if (cleanupError) {
-        console.error("Could not clean up an order without tickets.", {
-          orderRef,
-          code: cleanupError.code,
-        });
+      if (orderId === null) {
+        const cleanupNote = await cleanUpReceipt();
         setOrderError(
-          `${friendlyError} The incomplete order could not be removed; contact support with reference ${orderRef}.${receiptCleanupNote}`,
+          `Could not generate a unique order reference. Try again.${cleanupNote}`,
         );
-      } else {
-        setOrderError(`${friendlyError}${receiptCleanupNote}`);
+        return;
       }
-      setSubmitting(false);
-      return;
-    }
 
-    router.push(
-      `/my-tickets?orderSent=1&phone=${encodeURIComponent(phoneNumber.trim())}&count=${selectedTickets.length}`,
-    );
+      const ticketRows = selectedTickets.map((ticketNumber) => ({
+        order_id: orderId,
+        lottery_id: lotteryId,
+        ticket_number: ticketNumber,
+        customer_phone: phoneNumber.trim(),
+        status: "pending",
+      }));
+      const { error: ticketsError } = await supabase
+        .from("tickets")
+        .insert(ticketRows);
+
+      if (ticketsError) {
+        const duplicateTicket = isUniqueViolation(ticketsError);
+        const friendlyError = duplicateTicket
+          ? "One of those ticket numbers was just taken. Choose another available number and refresh the ticket grid."
+          : "Could not save the selected tickets. Please try again.";
+        let cleanupNote = "";
+        try {
+          const { error: cleanupError } = await supabase
+            .from("orders")
+            .delete()
+            .eq("id", orderId);
+          if (cleanupError) {
+            console.error("Could not clean up an order without tickets.", {
+              orderRef,
+              code: cleanupError.code,
+            });
+            cleanupNote = ` The incomplete order could not be removed; contact support with reference ${orderRef}.`;
+          }
+        } catch (error) {
+          console.error("Could not clean up an order without tickets.", {
+            orderRef,
+            message:
+              error instanceof Error ? error.message : "Unknown database error",
+          });
+          cleanupNote = ` The incomplete order could not be removed; contact support with reference ${orderRef}.`;
+        }
+        const receiptCleanupNote = await cleanUpReceipt();
+        setOrderError(`${friendlyError}${cleanupNote}${receiptCleanupNote}`);
+        return;
+      }
+
+      router.push(
+        `/my-tickets?orderSent=1&phone=${encodeURIComponent(phoneNumber.trim())}&count=${selectedTickets.length}`,
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "The request could not be completed.";
+      console.error("Could not complete customer checkout.", { message });
+      const cleanupNote = orderSubmissionStarted ? "" : await cleanUpReceipt();
+      const receiptFailure =
+        message.startsWith("Receipt upload failed") ||
+        message.startsWith("Could not prepare the receipt");
+      setOrderError(
+        receiptFailure
+          ? `${message}${cleanupNote}`
+          : `Could not confirm your purchase: ${message}. Check My Tickets before retrying in case the order was submitted.${cleanupNote}`,
+      );
+    } finally {
+      setUploadingReceipt(false);
+      setSubmitting(false);
+      submittingRef.current = false;
+    }
   }
 
   return (
@@ -420,6 +482,7 @@ export default function CheckoutModal({
             type="button"
             aria-label="Close checkout"
             onClick={onClose}
+            disabled={submitting}
             className="flex size-9 shrink-0 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-100 hover:text-gray-900"
           >
             <CloseIcon />
@@ -468,6 +531,7 @@ export default function CheckoutModal({
                         key={method}
                         type="button"
                         aria-pressed={isActive}
+                        disabled={submitting}
                         onClick={() => {
                           setPaymentMethod(method);
                           setCopied(false);
@@ -551,9 +615,11 @@ export default function CheckoutModal({
                 </span>
                 <input
                   type="text"
-                  autoComplete="name"
+                  name="payer_full_name"
+                  autoComplete="off"
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
+                  disabled={submitting}
                   required
                   className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
                 />
@@ -564,9 +630,11 @@ export default function CheckoutModal({
                 </span>
                 <input
                   type="tel"
-                  autoComplete="tel"
+                  name="payer_phone"
+                  autoComplete="off"
                   value={phoneNumber}
                   onChange={(event) => setPhoneNumber(event.target.value)}
+                  disabled={submitting}
                   required
                   className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
                 />
@@ -578,8 +646,10 @@ export default function CheckoutModal({
                   </span>
                   <input
                     type="text"
+                    name="transaction_reference"
                     value={reference}
                     onChange={(event) => setReference(event.target.value)}
+                    disabled={submitting}
                     required
                     className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
                   />
@@ -587,10 +657,12 @@ export default function CheckoutModal({
                 <label className="inline-flex h-11 cursor-pointer items-center justify-center rounded-xl border border-gray-200 bg-white px-3 text-xs font-semibold text-gray-700 transition hover:border-teal-300 hover:text-teal-700">
                   <span>Receipt Upload</span>
                   <input
+                    ref={receiptInputRef}
                     type="file"
                     accept="image/*"
                     aria-label="Receipt Upload (optional)"
                     className="sr-only"
+                    disabled={submitting}
                     onChange={(event) =>
                       handleReceiptChange(
                         event.currentTarget.files?.[0],
@@ -601,7 +673,7 @@ export default function CheckoutModal({
                 </label>
               </div>
               <p className="text-xs text-gray-500">
-                Optional image upload, maximum 5 MB.
+                Optional image upload. Large photos are resized and compressed before upload.
               </p>
               {receiptFile && receiptPreview && (
                 <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-2.5">
@@ -614,7 +686,20 @@ export default function CheckoutModal({
                   <p className="min-w-0 truncate text-xs text-gray-600">
                     {receiptFile.name}
                   </p>
+                  <button
+                    type="button"
+                    onClick={removeReceipt}
+                    disabled={submitting}
+                    className="shrink-0 text-xs font-semibold text-teal-700 hover:text-teal-900 disabled:opacity-50"
+                  >
+                    Remove
+                  </button>
                 </div>
+              )}
+              {uploadingReceipt && (
+                <p role="status" aria-live="polite" className="text-sm text-teal-700">
+                  Uploading...
+                </p>
               )}
               {orderError && (
                 <p role="alert" className="text-sm text-red-600">
@@ -624,9 +709,36 @@ export default function CheckoutModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-12 w-full rounded-xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-wait disabled:opacity-60"
+                aria-live="polite"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-wait disabled:opacity-60"
               >
-                {submitting ? "Processing..." : "Complete Purchase"}
+                {submitting && (
+                  <svg
+                    aria-hidden="true"
+                    className="size-4 animate-spin"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                  >
+                    <circle
+                      className="opacity-25"
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                    />
+                    <path
+                      className="opacity-75"
+                      fill="currentColor"
+                      d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"
+                    />
+                  </svg>
+                )}
+                {uploadingReceipt
+                  ? "Uploading..."
+                  : submitting
+                    ? "Processing..."
+                    : "Complete Purchase"}
               </button>
             </form>
         </div>
