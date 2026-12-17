@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { siteConfig } from "@/config/site";
-import { supabase } from "../../lib/supabase";
 import type { DatabaseId } from "../../lib/database.types";
 
 type PaymentMethod = "telebirr" | "cbe";
@@ -58,55 +57,7 @@ function CloseIcon() {
   );
 }
 
-function generateOrderReference() {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const randomBytes = crypto.getRandomValues(new Uint8Array(6));
-  const suffix = Array.from(
-    randomBytes,
-    (byte) => alphabet[byte % alphabet.length],
-  ).join("");
-  return `ARD-${suffix}`;
-}
-
-function isUniqueViolation(error: { code?: string }) {
-  return error.code === "23505";
-}
-
-function getErrorDetails(error: {
-  code?: string;
-  message?: string;
-  details?: string | null;
-  hint?: string | null;
-}) {
-  return `${error.code ?? ""} ${error.message ?? ""} ${error.details ?? ""} ${error.hint ?? ""}`;
-}
-
-function isTransactionReferenceViolation(error: {
-  code?: string;
-  message?: string;
-  details?: string | null;
-  hint?: string | null;
-}) {
-  return (
-    isUniqueViolation(error) &&
-    /unique_transaction_ref|transaction_ref/i.test(getErrorDetails(error))
-  );
-}
-
-function isOrderReferenceViolation(error: {
-  code?: string;
-  message?: string;
-  details?: string | null;
-  hint?: string | null;
-}) {
-  return (
-    isUniqueViolation(error) &&
-    /order_ref/i.test(getErrorDetails(error)) &&
-    !/transaction_ref/i.test(getErrorDetails(error))
-  );
-}
-
-const MAX_RECEIPT_SIZE = 5 * 1024 * 1024;
+const MAX_RECEIPT_SIZE = 4 * 1024 * 1024;
 
 async function compressReceiptImage(file: File) {
   const imageUrl = URL.createObjectURL(file);
@@ -277,37 +228,15 @@ export default function CheckoutModal({
     submittingRef.current = true;
     setSubmitting(true);
     setOrderError("");
-
-    let uploadedReceiptPath: string | null = null;
-    let receiptUploaded = false;
-    let receiptUrl: string | null = null;
-
-    async function cleanUpReceipt() {
-      if (!uploadedReceiptPath || !receiptUploaded) return "";
-      try {
-        const { error } = await supabase.storage
-          .from("receipts")
-          .remove([uploadedReceiptPath]);
-        if (!error) {
-          receiptUploaded = false;
-          return "";
-        }
-        console.error("Could not clean up an uploaded payment receipt.", {
-          code: error.name,
-        });
-      } catch (error) {
-        console.error("Could not clean up an uploaded payment receipt.", {
-          message:
-            error instanceof Error ? error.message : "Unknown storage error",
-        });
-      }
-      return " The uploaded receipt could not be removed; contact support.";
-    }
-
-    let orderId: DatabaseId | null = null;
-    let orderRef = "";
-    let orderSubmissionStarted = false;
     try {
+      const requestBody = new FormData();
+      requestBody.set("fullName", fullName.trim());
+      requestBody.set("phoneNumber", phoneNumber.trim());
+      requestBody.set("transactionRef", reference.trim());
+      requestBody.set("paymentMethod", paymentMethod);
+      requestBody.set("lotteryId", String(lotteryId));
+      requestBody.set("selectedTickets", JSON.stringify(selectedTickets));
+
       if (receiptFile) {
         setUploadingReceipt(true);
         let compressedReceipt: File;
@@ -318,119 +247,16 @@ export default function CheckoutModal({
             `Could not prepare the receipt: ${error instanceof Error ? error.message : "unsupported image"}`,
           );
         }
-
-        uploadedReceiptPath = `${Date.now()}-${crypto.randomUUID()}.jpg`;
-        try {
-          const { error: uploadError } = await supabase.storage
-            .from("receipts")
-            .upload(uploadedReceiptPath, compressedReceipt, {
-              cacheControl: "3600",
-              contentType: compressedReceipt.type,
-              upsert: false,
-            });
-          if (uploadError) throw uploadError;
-        } catch (error) {
-          throw new Error(
-            `Receipt upload failed: ${error instanceof Error ? error.message : "storage request failed"}. Try again or remove the optional receipt and complete purchase without it.`,
-          );
-        }
-        receiptUploaded = true;
-        receiptUrl = supabase.storage
-          .from("receipts")
-          .getPublicUrl(uploadedReceiptPath).data.publicUrl;
-        setUploadingReceipt(false);
+        requestBody.set("receipt", compressedReceipt, compressedReceipt.name);
       }
 
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        orderRef = generateOrderReference();
-        orderSubmissionStarted = true;
-        const { data, error } = await supabase
-          .from("orders")
-          .insert({
-            order_ref: orderRef,
-            lottery_id: lotteryId,
-            customer_name: fullName.trim(),
-            customer_phone: phoneNumber.trim(),
-            payment_method: paymentMethod,
-            transaction_ref: reference.trim(),
-            receipt_url: receiptUrl,
-            total_amount: totalAmount,
-            agent_code: null,
-            status: "pending",
-          })
-          .select("id")
-          .single();
-
-        if (!error && data) {
-          orderId = data.id;
-          break;
-        }
-
-        if (error && isOrderReferenceViolation(error)) continue;
-
-        if (error && isTransactionReferenceViolation(error)) {
-          const cleanupNote = await cleanUpReceipt();
-          setOrderError(
-            `This transaction reference has already been submitted.${cleanupNote}`,
-          );
-          return;
-        }
-
-        const cleanupNote = await cleanUpReceipt();
-        setOrderError(
-          `${error?.message ?? "The order could not be created. Please try again."}${cleanupNote}`,
-        );
-        return;
-      }
-
-      if (orderId === null) {
-        const cleanupNote = await cleanUpReceipt();
-        setOrderError(
-          `Could not generate a unique order reference. Try again.${cleanupNote}`,
-        );
-        return;
-      }
-
-      const ticketRows = selectedTickets.map((ticketNumber) => ({
-        order_id: orderId,
-        lottery_id: lotteryId,
-        ticket_number: ticketNumber,
-        customer_phone: phoneNumber.trim(),
-        status: "pending",
-      }));
-      const { error: ticketsError } = await supabase
-        .from("tickets")
-        .insert(ticketRows);
-
-      if (ticketsError) {
-        const duplicateTicket = isUniqueViolation(ticketsError);
-        const friendlyError = duplicateTicket
-          ? "One of those ticket numbers was just taken. Choose another available number and refresh the ticket grid."
-          : "Could not save the selected tickets. Please try again.";
-        let cleanupNote = "";
-        try {
-          const { error: cleanupError } = await supabase
-            .from("orders")
-            .delete()
-            .eq("id", orderId);
-          if (cleanupError) {
-            console.error("Could not clean up an order without tickets.", {
-              orderRef,
-              code: cleanupError.code,
-            });
-            cleanupNote = ` The incomplete order could not be removed; contact support with reference ${orderRef}.`;
-          }
-        } catch (error) {
-          console.error("Could not clean up an order without tickets.", {
-            orderRef,
-            message:
-              error instanceof Error ? error.message : "Unknown database error",
-          });
-          cleanupNote = ` The incomplete order could not be removed; contact support with reference ${orderRef}.`;
-        }
-        const receiptCleanupNote = await cleanUpReceipt();
-        setOrderError(`${friendlyError}${cleanupNote}${receiptCleanupNote}`);
-        return;
+      const response = await fetch("/api/checkout", {
+        method: "POST",
+        body: requestBody,
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not complete your purchase.");
       }
 
       router.push(
@@ -442,14 +268,13 @@ export default function CheckoutModal({
           ? error.message
           : "The request could not be completed.";
       console.error("Could not complete customer checkout.", { message });
-      const cleanupNote = orderSubmissionStarted ? "" : await cleanUpReceipt();
       const receiptFailure =
         message.startsWith("Receipt upload failed") ||
         message.startsWith("Could not prepare the receipt");
       setOrderError(
         receiptFailure
-          ? `${message}${cleanupNote}`
-          : `Could not confirm your purchase: ${message}. Check My Tickets before retrying in case the order was submitted.${cleanupNote}`,
+          ? message
+          : `Could not confirm your purchase: ${message}. Check My Tickets before retrying in case the order was submitted.`,
       );
     } finally {
       setUploadingReceipt(false);
