@@ -38,6 +38,8 @@ type TicketCheckResult = {
   matchedBy: "ticket" | "reference";
 };
 const CHECKOUT_PHONE_SESSION_KEY = "arada:checkout-phone";
+const CHECKOUT_ORDER_REF_SESSION_KEY = "arada:checkout-order-ref";
+const CHECKOUT_SESSION_CHANGED_EVENT = "arada:checkout-session-changed";
 
 type PortalTicket = Pick<
   TicketRow,
@@ -61,12 +63,12 @@ type PortalOrder = Pick<
   tickets: PortalTicket[];
 };
 
-async function fetchCustomerOrders(phone: string) {
+async function fetchCustomerOrders(phone: string, orderRef: string) {
   const response = await fetch("/api/tickets/lookup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     cache: "no-store",
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify({ phone, order_ref: orderRef }),
   });
   const result = (await response.json()) as {
     orders?: PortalOrder[];
@@ -135,8 +137,13 @@ function getServerLocationSnapshot() {
   return "";
 }
 
-function subscribeToCheckoutPhone() {
-  return () => {};
+function subscribeToCheckoutPhone(onStoreChange: () => void) {
+  window.addEventListener(CHECKOUT_SESSION_CHANGED_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(
+      CHECKOUT_SESSION_CHANGED_EVENT,
+      onStoreChange,
+    );
 }
 
 function getCheckoutPhoneSnapshot() {
@@ -148,6 +155,29 @@ function getCheckoutPhoneSnapshot() {
 }
 
 function getServerCheckoutPhoneSnapshot() {
+  return "";
+}
+
+function subscribeToCheckoutOrderRef(onStoreChange: () => void) {
+  window.addEventListener(CHECKOUT_SESSION_CHANGED_EVENT, onStoreChange);
+  return () =>
+    window.removeEventListener(
+      CHECKOUT_SESSION_CHANGED_EVENT,
+      onStoreChange,
+    );
+}
+
+function getCheckoutOrderRefSnapshot() {
+  try {
+    return (
+      window.sessionStorage.getItem(CHECKOUT_ORDER_REF_SESSION_KEY) ?? ""
+    );
+  } catch {
+    return "";
+  }
+}
+
+function getServerCheckoutOrderRefSnapshot() {
   return "";
 }
 
@@ -372,6 +402,11 @@ export default function MyTicketsPage() {
     getCheckoutPhoneSnapshot,
     getServerCheckoutPhoneSnapshot,
   );
+  const checkoutOrderRef = useSyncExternalStore(
+    subscribeToCheckoutOrderRef,
+    getCheckoutOrderRefSnapshot,
+    getServerCheckoutOrderRefSnapshot,
+  );
   const recentData = useMemo(() => {
     if (
       recentSnapshot === SERVER_RECENT_SNAPSHOT ||
@@ -403,11 +438,18 @@ export default function MyTicketsPage() {
   }, [recentSnapshot]);
   const [orders, setOrders] = useState<PortalOrder[]>([]);
   const [loadedPhone, setLoadedPhone] = useState("");
+  const [loadedOrderRef, setLoadedOrderRef] = useState("");
   const [databaseError, setDatabaseError] = useState("");
   const [phoneInputOverride, setPhoneInputOverride] = useState<string | null>(
     null,
   );
   const [searchedPhoneOverride, setSearchedPhoneOverride] = useState<
+    string | null
+  >(null);
+  const [orderRefInputOverride, setOrderRefInputOverride] = useState<
+    string | null
+  >(null);
+  const [searchedOrderRefOverride, setSearchedOrderRefOverride] = useState<
     string | null
   >(null);
   const [toastOverride, setToastOverride] = useState<PortalToast[] | null>(
@@ -434,10 +476,16 @@ export default function MyTicketsPage() {
   );
   const searchedPhone = searchedPhoneOverride ?? checkoutPhone;
   const phoneInput = phoneInputOverride ?? checkoutPhone;
+  const searchedOrderRef =
+    searchedOrderRefOverride ?? checkoutOrderRef;
+  const orderRefInput = orderRefInputOverride ?? checkoutOrderRef;
   const orderSentFromQuery = queryParams.get("orderSent") === "1";
   const normalizedSearchPhone = normalizePhone(searchedPhone);
   const ordersReady =
-    Boolean(normalizedSearchPhone) && loadedPhone === normalizedSearchPhone;
+    Boolean(normalizedSearchPhone) &&
+    Boolean(searchedOrderRef) &&
+    loadedPhone === normalizedSearchPhone &&
+    loadedOrderRef.toLowerCase() === searchedOrderRef.trim().toLowerCase();
   const phoneOrders = useMemo(
     () => (ordersReady ? orders : []),
     [ordersReady, orders],
@@ -457,7 +505,9 @@ export default function MyTicketsPage() {
     const isOrderArrival =
       orderSentFromQuery &&
       searchedPhoneOverride === null &&
+      searchedOrderRefOverride === null &&
       Boolean(checkoutPhone) &&
+      Boolean(checkoutOrderRef) &&
       normalizePhone(checkoutPhone) === normalizedSearchPhone;
     if (isOrderArrival) {
       const requestedCount = Number(queryParams.get("count"));
@@ -494,8 +544,10 @@ export default function MyTicketsPage() {
     phoneOrders,
     queryParams,
     checkoutPhone,
+    checkoutOrderRef,
     searchedPhone,
     searchedPhoneOverride,
+    searchedOrderRefOverride,
   ]);
   const visibleToasts = toastOverride ?? queryToasts;
   const storageError =
@@ -554,6 +606,7 @@ export default function MyTicketsPage() {
       if (
         orderSentFromQuery ||
         checkoutPhone ||
+        checkoutOrderRef ||
         phoneInputTouched.current ||
         !user
       ) {
@@ -586,7 +639,7 @@ export default function MyTicketsPage() {
     });
 
     return () => subscription.unsubscribe();
-  }, [checkoutPhone, orderSentFromQuery]);
+  }, [checkoutOrderRef, checkoutPhone, orderSentFromQuery]);
 
   function downloadCustomerTicket(order: PortalOrder, ticket: PortalTicket) {
     setDownloadError("");
@@ -607,16 +660,20 @@ export default function MyTicketsPage() {
   }
 
   useEffect(() => {
-    if (!normalizedSearchPhone) return;
+    if (!normalizedSearchPhone || !searchedOrderRef.trim()) return;
     let cancelled = false;
 
     async function loadCustomerOrders() {
       try {
-        const customerOrders = await fetchCustomerOrders(searchedPhone);
+        const customerOrders = await fetchCustomerOrders(
+          searchedPhone,
+          searchedOrderRef,
+        );
         if (cancelled) return;
         setOrders(customerOrders);
         setDatabaseError("");
         setLoadedPhone(normalizedSearchPhone);
+        setLoadedOrderRef(searchedOrderRef.trim());
       } catch (error) {
         if (cancelled) return;
         setOrders([]);
@@ -626,6 +683,7 @@ export default function MyTicketsPage() {
             : "Could not connect to the ticket service. Please try again.",
         );
         setLoadedPhone(normalizedSearchPhone);
+        setLoadedOrderRef(searchedOrderRef.trim());
       }
     }
 
@@ -633,14 +691,18 @@ export default function MyTicketsPage() {
     return () => {
       cancelled = true;
     };
-  }, [normalizedSearchPhone, searchedPhone]);
+  }, [normalizedSearchPhone, searchedPhone, searchedOrderRef]);
 
-  function searchByPhone(phone: string) {
+  function searchByPhone(phone: string, orderRef: string) {
     const trimmedPhone = phone.trim();
+    const trimmedOrderRef = orderRef.trim();
     phoneInputTouched.current = true;
     setPhoneInputOverride(trimmedPhone);
     setSearchedPhoneOverride(trimmedPhone);
+    setOrderRefInputOverride(trimmedOrderRef);
+    setSearchedOrderRefOverride(trimmedOrderRef);
     setLoadedPhone("");
+    setLoadedOrderRef("");
     setOrders([]);
     setDatabaseError("");
     setTicketSearch("");
@@ -652,12 +714,14 @@ export default function MyTicketsPage() {
     setToastOverride(null);
     try {
       window.sessionStorage.removeItem(CHECKOUT_PHONE_SESSION_KEY);
+      window.sessionStorage.removeItem(CHECKOUT_ORDER_REF_SESSION_KEY);
     } catch (error) {
       console.error("Could not clear the checkout phone for this session.", {
         message:
           error instanceof Error ? error.message : "Unknown storage error",
       });
     }
+    window.dispatchEvent(new Event(CHECKOUT_SESSION_CHANGED_EVENT));
 
     try {
       saveRecentPhone(trimmedPhone);
@@ -673,15 +737,18 @@ export default function MyTicketsPage() {
 
   function submitPhoneSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    searchByPhone(phoneInput);
+    searchByPhone(phoneInput, orderRefInput);
   }
 
   function clearPhoneSearch() {
     phoneInputTouched.current = true;
     setPhoneInputOverride("");
     setSearchedPhoneOverride("");
+    setOrderRefInputOverride("");
+    setSearchedOrderRefOverride("");
     setOrders([]);
     setLoadedPhone("");
+    setLoadedOrderRef("");
     setDatabaseError("");
     setTicketSearch("");
     setTicketLookup("");
@@ -691,12 +758,14 @@ export default function MyTicketsPage() {
     setToastOverride([]);
     try {
       window.sessionStorage.removeItem(CHECKOUT_PHONE_SESSION_KEY);
+      window.sessionStorage.removeItem(CHECKOUT_ORDER_REF_SESSION_KEY);
     } catch (error) {
       console.error("Could not clear the checkout phone for this session.", {
         message:
           error instanceof Error ? error.message : "Unknown storage error",
       });
     }
+    window.dispatchEvent(new Event(CHECKOUT_SESSION_CHANGED_EVENT));
   }
 
   function clearRecent() {
@@ -720,13 +789,22 @@ export default function MyTicketsPage() {
       setTicketNotFound(true);
       return;
     }
+    if (!searchedPhone.trim() || !searchedOrderRef.trim()) {
+      setCheckError(
+        "Enter both your phone number and order reference first.",
+      );
+      return;
+    }
 
     setCheckingTicket(true);
     setCheckError("");
     setTicketNotFound(false);
     setTicketCheckResults([]);
     try {
-      const customerOrders = await fetchCustomerOrders(searchedPhone);
+      const customerOrders = await fetchCustomerOrders(
+        searchedPhone,
+        searchedOrderRef,
+      );
       const lotteryOrders = customerOrders.filter(
         (order) =>
           lotteryFilter === "all" ||
@@ -953,6 +1031,21 @@ export default function MyTicketsPage() {
                 </button>
               )}
             </label>
+            <label className="block min-w-0 flex-1">
+              <span className="sr-only">Search by order reference</span>
+              <input
+                type="text"
+                name="order_ref"
+                autoComplete="off"
+                required
+                value={orderRefInput}
+                onChange={(event) =>
+                  setOrderRefInputOverride(event.target.value)
+                }
+                placeholder="Order reference (e.g. ARD-ABC123)"
+                className="h-11 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
+              />
+            </label>
             <button
               type="submit"
               className="min-h-11 rounded-xl bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700"
@@ -970,7 +1063,7 @@ export default function MyTicketsPage() {
                 <button
                   key={phone}
                   type="button"
-                  onClick={() => searchByPhone(phone)}
+                  onClick={() => searchByPhone(phone, orderRefInput)}
                   className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:border-teal-300 hover:text-teal-700"
                 >
                   {phone}

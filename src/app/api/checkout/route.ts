@@ -37,7 +37,7 @@ function isDatabaseId(value: string): DatabaseId | null {
 }
 
 function formatTicketNumber(number: number, prefix: string) {
-  const cleanPrefix = prefix.trim() || "R1";
+  const cleanPrefix = prefix.trim().toUpperCase() || "R1";
   const separator = cleanPrefix.endsWith("-") ? "" : "-";
   return `${cleanPrefix}${separator}${String(number).padStart(3, "0")}`;
 }
@@ -151,13 +151,25 @@ export async function POST(request: Request) {
     !body.selectedTickets.every(
       (ticket): ticket is string =>
         typeof ticket === "string" && ticket.length > 0,
-    ) ||
-    new Set(body.selectedTickets).size !== body.selectedTickets.length
+    )
   ) {
     return jsonNoStore({ error: "Enter valid checkout details." }, 400);
   }
 
-  if (body.selectedTickets.length > 10) {
+  const selectedTickets = body.selectedTickets.map((ticket) =>
+    ticket.trim().toUpperCase(),
+  );
+  if (
+    selectedTickets.some((ticket) => !ticket) ||
+    new Set(selectedTickets).size !== selectedTickets.length
+  ) {
+    return jsonNoStore(
+      { error: "Selected tickets must be unique valid ticket numbers." },
+      400,
+    );
+  }
+
+  if (selectedTickets.length > 10) {
     return jsonNoStore(
       { error: "You can purchase a maximum of 10 tickets per order." },
       400,
@@ -271,7 +283,7 @@ export async function POST(request: Request) {
         409,
       );
     }
-    if (body.selectedTickets.length > lottery.total_tickets) {
+    if (selectedTickets.length > lottery.total_tickets) {
       const cleanupNote = await cleanUpReceipt();
       return jsonNoStore(
         { error: `Invalid selected tickets.${cleanupNote}` },
@@ -279,9 +291,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const cleanPrefix = lottery.prefix.trim() || "R1";
+    const cleanPrefix = lottery.prefix.trim().toUpperCase() || "R1";
     const ticketPrefix = `${cleanPrefix}${cleanPrefix.endsWith("-") ? "" : "-"}`;
-    for (const ticket of body.selectedTickets) {
+    for (const ticket of selectedTickets) {
       const ticketSuffix = ticket.slice(ticketPrefix.length);
       const ticketNumber = Number(ticketSuffix);
       if (
@@ -304,7 +316,7 @@ export async function POST(request: Request) {
       .from("tickets")
       .select("ticket_number")
       .eq("lottery_id", lottery.id)
-      .in("ticket_number", body.selectedTickets)
+      .in("ticket_number", selectedTickets)
       .neq("status", "rejected");
     if (ticketLookupError) throw ticketLookupError;
     if (existingTickets?.length) {
@@ -317,7 +329,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const totalAmount = lottery.ticket_price * body.selectedTickets.length;
+    const totalAmount = lottery.ticket_price * selectedTickets.length;
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
       throw new Error("The lottery ticket price is invalid.");
     }
@@ -385,7 +397,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const ticketRows = body.selectedTickets.map((ticketNumber) => ({
+    const ticketRows = selectedTickets.map((ticketNumber) => ({
       order_id: orderId,
       lottery_id: lottery.id,
       ticket_number: ticketNumber,
@@ -427,7 +439,7 @@ export async function POST(request: Request) {
       );
     }
 
-    return jsonNoStore({ ok: true }, 201);
+    return jsonNoStore({ ok: true, orderRef }, 201);
   } catch (error) {
     console.error("Could not complete customer checkout.", error);
     const cleanupNote = orderSubmissionStarted

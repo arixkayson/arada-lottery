@@ -23,7 +23,6 @@ type CheckResult =
       kind: "winner" | "valid" | "pending";
       status: string;
       orderStatus: string;
-      orderRef: string;
     }
   | { kind: "not-found" }
   | { kind: "error"; message: string }
@@ -170,7 +169,7 @@ export default function Home() {
       ] = await Promise.all([
         supabase
           .from("orders")
-          .select("id, order_ref, status")
+          .select("id, status")
           .eq("id", ticket.order_id)
           .maybeSingle(),
         supabase
@@ -206,7 +205,6 @@ export default function Home() {
         kind: isPending ? "pending" : isWinner ? "winner" : "valid",
         status: ticket.status,
         orderStatus: order.status,
-        orderRef: order.order_ref,
       });
     } catch {
       setResult({
@@ -483,8 +481,7 @@ export default function Home() {
                   : result.kind}
               </p>
               <p className="text-sm">
-                {result.orderRef} · Ticket {result.status} · Order{" "}
-                {result.orderStatus}
+                Ticket {result.status} · Order {result.orderStatus}
               </p>
               {result.kind === "pending" && (
                 <p className="mt-1 text-sm">

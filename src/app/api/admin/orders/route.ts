@@ -46,6 +46,41 @@ export async function POST(request: Request) {
 
   try {
     const supabase = createSupabaseAdminClient();
+    if (body.action === "approve") {
+      const { data: pendingOrder, error: pendingOrderError } = await supabase
+        .from("orders")
+        .select("lottery_id")
+        .eq("id", body.orderId)
+        .eq("status", "pending")
+        .maybeSingle();
+
+      if (pendingOrderError) {
+        return jsonNoStore({ error: pendingOrderError.message }, 500);
+      }
+      if (!pendingOrder) {
+        return jsonNoStore(
+          { error: "The order was not found or is no longer pending." },
+          409,
+        );
+      }
+
+      const { data: lottery, error: lotteryError } = await supabase
+        .from("lotteries")
+        .select("status")
+        .eq("id", pendingOrder.lottery_id)
+        .maybeSingle();
+
+      if (lotteryError) {
+        return jsonNoStore({ error: lotteryError.message }, 500);
+      }
+      if (!lottery || !["open", "active"].includes(lottery.status.toLowerCase())) {
+        return jsonNoStore(
+          { error: "Orders cannot be approved after the lottery is closed." },
+          409,
+        );
+      }
+    }
+
     const { data: updatedOrder, error: orderError } = await supabase
       .from("orders")
       .update({ status: orderStatus })
