@@ -511,13 +511,15 @@ export default function MyTicketsPage() {
       normalizePhone(checkoutPhone) === normalizedSearchPhone;
     if (isOrderArrival) {
       const requestedCount = Number(queryParams.get("count"));
-      const latestOrder = [...phoneOrders].sort((a, b) =>
-        b.created_at.localeCompare(a.created_at),
-      )[0];
-      const count =
-        Number.isFinite(requestedCount) && requestedCount >= 0
+      const arrivedOrder = phoneOrders.find(
+        (order) =>
+          order.order_ref.toLowerCase() === checkoutOrderRef.toLowerCase(),
+      );
+      const count = ordersReady
+        ? arrivedOrder?.tickets.length ?? 0
+        : Number.isSafeInteger(requestedCount) && requestedCount >= 0
           ? requestedCount
-          : latestOrder?.tickets.length ?? 0;
+          : "?";
       const ticketWord = count === 1 ? "ticket" : "tickets";
       notifications.push({
         id: "order-sent",
@@ -557,10 +559,12 @@ export default function MyTicketsPage() {
   const lotteryCount = new Set(
     phoneOrders.map((order) => String(order.lottery_id)),
   ).size;
-  const ticketCount = phoneOrders.reduce(
-    (total, order) => total + order.tickets.length,
-    0,
-  );
+  const ticketCount = phoneOrders
+    .filter((order) => order.status.toLowerCase() !== "rejected")
+    .reduce(
+      (total, order) => total + order.tickets.length,
+      0,
+    );
   const activeCount = phoneOrders.reduce(
     (total, order) =>
       total +
@@ -1260,6 +1264,12 @@ export default function MyTicketsPage() {
                                       }`}
                                     >
                                       {order.status}
+                                    </span>
+                                    <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800">
+                                      {order.tickets.length}{" "}
+                                      {order.tickets.length === 1
+                                        ? "Ticket"
+                                        : "Tickets"}
                                     </span>
                                   </div>
                                   <p className="mt-1 text-xs text-gray-500">
