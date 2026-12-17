@@ -1,336 +1,491 @@
-const features = [
-  {
-    number: "01",
-    title: "Bring your people together",
-    description:
-      "Create a pool for the people you trust and give everyone a clear place to take part.",
-    icon: (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        className="size-6"
-      >
-        <path
-          d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m18 0v-2a4 4 0 0 0-3-3.87M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-7.87a4 4 0 0 1 0 7.75"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.7"
-        />
-      </svg>
-    ),
-  },
-  {
-    number: "02",
-    title: "Keep every detail clear",
-    description:
-      "See contributions, updates, and next steps together, so your group always knows where things stand.",
-    icon: (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        className="size-6"
-      >
-        <path
-          d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-        />
-      </svg>
-    ),
-  },
-  {
-    number: "03",
-    title: "Make progress, together",
-    description:
-      "Turn a shared plan into steady progress, with a simple experience that keeps your goals in reach.",
-    icon: (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        className="size-6"
-      >
-        <path
-          d="M3 17 9 11l4 4 8-8M15 7h6v6"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.8"
-        />
-      </svg>
-    ),
-  },
-];
+"use client";
+
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import Link from "next/link";
+import TrophyIcon from "@/components/trophy-icon";
+import { supabase } from "../../lib/supabase";
+import type { LotteryRow } from "../../lib/database.types";
+
+type HomeLottery = Pick<
+  LotteryRow,
+  | "id"
+  | "title"
+  | "prize_title"
+  | "ticket_price"
+  | "total_tickets"
+  | "status"
+  | "draw_date"
+  | "created_at"
+>;
+type CheckResult =
+  | {
+      kind: "winner" | "valid";
+      status: string;
+      orderStatus: string;
+      orderRef: string;
+    }
+  | { kind: "not-found" }
+  | { kind: "error"; message: string }
+  | null;
+
+function formatSupabaseError(resource: string, error: {
+  code?: string;
+  message: string;
+}) {
+  if (error.code === "42501") {
+    return `Supabase denied read access to ${resource} (42501). Check anon table grants and RLS policies.`;
+  }
+  return `Could not load ${resource}: ${error.message}`;
+}
+
+function formatDrawDate(drawDate: string) {
+  const date = new Date(drawDate);
+  return Number.isNaN(date.getTime())
+    ? drawDate
+    : date.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+}
+
+function daysUntilDraw(drawDate: string) {
+  const time = new Date(drawDate).getTime();
+  if (Number.isNaN(time)) return "—";
+  const days = Math.ceil((time - Date.now()) / 86_400_000);
+  return days > 0 ? `${days}d left` : "Draw closed";
+}
 
 export default function Home() {
+  const [lotteryOptions, setLotteryOptions] = useState<HomeLottery[]>([]);
+  const [lotteries, setLotteries] = useState<HomeLottery[]>([]);
+  const [takenCounts, setTakenCounts] = useState<Record<string, number>>({});
+  const [lotteriesLoading, setLotteriesLoading] = useState(true);
+  const [lotteriesError, setLotteriesError] = useState("");
+  const [ticketNumber, setTicketNumber] = useState("");
+  const [selectedLottery, setSelectedLottery] = useState("");
+  const [result, setResult] = useState<CheckResult>(null);
+  const [checkingTicket, setCheckingTicket] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadLotteries() {
+      setLotteriesLoading(true);
+      setLotteriesError("");
+      const { data: lotteryData, error: lotteryError } = await supabase
+        .from("lotteries")
+        .select(
+          "id, title, prize_title, ticket_price, total_tickets, status, draw_date, winning_ticket, created_at",
+        )
+        .order("created_at", { ascending: false });
+
+      if (cancelled) return;
+      if (lotteryError) {
+        setLotteriesError(
+          formatSupabaseError("lotteries", lotteryError),
+        );
+        setLotteriesLoading(false);
+        return;
+      }
+
+      const allLotteries = lotteryData ?? [];
+      const activeLotteries = allLotteries.filter((lottery) =>
+        ["active", "open"].includes(lottery.status.toLowerCase()),
+      );
+      const counts: Record<string, number> = {};
+      const countResults = await Promise.all(
+        activeLotteries.map(async (lottery) => {
+          const { count, error } = await supabase
+            .from("tickets")
+            .select("id", { count: "exact", head: true })
+            .eq("lottery_id", lottery.id)
+            .in("status", ["pending", "active"]);
+          return { lotteryId: lottery.id, count, error };
+        }),
+      );
+
+      if (cancelled) return;
+      const failedCount = countResults.find((result) => result.error);
+      if (failedCount?.error) {
+        setLotteriesError(
+          formatSupabaseError("tickets", failedCount.error),
+        );
+        setLotteriesLoading(false);
+        return;
+      }
+      for (const result of countResults) {
+        counts[String(result.lotteryId)] = result.count ?? 0;
+      }
+
+      setLotteryOptions(allLotteries);
+      setLotteries(activeLotteries);
+      setTakenCounts(counts);
+      setSelectedLottery((current) =>
+        allLotteries.some((lottery) => String(lottery.id) === current)
+          ? current
+          : String(activeLotteries[0]?.id ?? allLotteries[0]?.id ?? ""),
+      );
+      setLotteriesLoading(false);
+    }
+
+    void loadLotteries();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function checkTicket(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedLottery || !ticketNumber.trim()) return;
+
+    setCheckingTicket(true);
+    setResult(null);
+    const normalizedTicket = ticketNumber.trim().toUpperCase();
+    try {
+      const { data: ticket, error: ticketError } = await supabase
+        .from("tickets")
+        .select("id, order_id, ticket_number, status")
+        .eq("lottery_id", selectedLottery)
+        .eq("ticket_number", normalizedTicket)
+        .neq("status", "rejected")
+        .maybeSingle();
+
+      if (ticketError) {
+        setResult({
+          kind: "error",
+          message: formatSupabaseError("tickets", ticketError),
+        });
+        return;
+      }
+      if (!ticket) {
+        setResult({ kind: "not-found" });
+        return;
+      }
+
+      const [
+        { data: order, error: orderError },
+        { data: lottery, error: lotteryError },
+      ] = await Promise.all([
+        supabase
+          .from("orders")
+          .select("id, order_ref, status")
+          .eq("id", ticket.order_id)
+          .maybeSingle(),
+        supabase
+          .from("lotteries")
+          .select("id, winning_ticket")
+          .eq("id", selectedLottery)
+          .maybeSingle(),
+      ]);
+
+      const recordError = orderError ?? lotteryError;
+      if (recordError) {
+        setResult({
+          kind: "error",
+          message: formatSupabaseError("ticket records", recordError),
+        });
+        return;
+      }
+      if (!order) {
+        setResult({ kind: "not-found" });
+        return;
+      }
+
+      setResult({
+        kind:
+          ticket.status.toLowerCase() === "active" &&
+          order.status.toLowerCase() === "active" &&
+          lottery?.winning_ticket?.toUpperCase() ===
+            ticket.ticket_number.toUpperCase()
+            ? "winner"
+            : "valid",
+        status: ticket.status,
+        orderStatus: order.status,
+        orderRef: order.order_ref,
+      });
+    } catch {
+      setResult({
+        kind: "error",
+        message: "Could not connect to Supabase. Please try again.",
+      });
+    } finally {
+      setCheckingTicket(false);
+    }
+  }
+
   return (
-    <main className="overflow-hidden">
-      <header className="relative z-10">
-        <nav
-          aria-label="Main navigation"
-          className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8 lg:px-10"
-        >
-          <a
-            href="#home"
-            className="flex items-center gap-3"
-            aria-label="Etaye home"
-          >
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-[#153d36] text-lg font-bold text-[#d3f27a]">
-              እ
-            </span>
-            <span className="leading-tight">
-              <span className="block text-lg font-semibold tracking-tight text-[#183b35]">
-                እጣየ
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-6">
+      <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
+        <div className="grid items-center gap-3 md:grid-cols-[1fr_auto]">
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
+                አራዳ
+              </h1>
+              <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-700 sm:text-sm">
+                አራዳ ዲጂታል ሎተሪ
               </span>
-              <span className="block text-[10px] font-medium tracking-[0.2em] text-[#7b8982] uppercase">
-                ETAYE
-              </span>
-            </span>
-          </a>
-
-          <div className="hidden items-center gap-9 text-sm font-medium text-[#52645e] sm:flex">
-            <a className="transition-colors hover:text-[#173f37]" href="#features">
-              How it works
-            </a>
-            <a className="transition-colors hover:text-[#173f37]" href="#about">
-              About
-            </a>
+            </div>
+            <h2 className="mt-2 text-lg font-semibold text-gray-800 sm:text-xl">
+              Buy Lottery Tickets Online
+            </h2>
+            <p className="mt-1 max-w-xl text-sm leading-5 text-gray-600">
+              Pick numbers and pay with Telebirr or Bank.
+            </p>
           </div>
-
-          <a
-            href="#get-started"
-            className="rounded-full border border-[#dce4df] px-5 py-2.5 text-sm font-semibold text-[#183b35] transition-colors hover:border-[#183b35] hover:bg-[#183b35] hover:text-white"
-          >
-            Login
-          </a>
-        </nav>
-      </header>
+          {lotteries[0] ? (
+            <Link
+              href={`/lotteries/${lotteries[0].id}`}
+              className="inline-flex min-h-9 items-center justify-center rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+            >
+              Buy Tickets Now
+            </Link>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-label="Buy Tickets Now is unavailable until an open lottery loads"
+              className="inline-flex min-h-9 items-center justify-center rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:cursor-not-allowed"
+            >
+              Buy Tickets Now
+            </button>
+          )}
+        </div>
+      </section>
 
       <section
-        id="home"
-        className="mx-auto grid max-w-7xl gap-12 px-5 pb-20 pt-6 sm:px-8 sm:pb-24 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-16 lg:px-10 lg:pb-28 lg:pt-10"
+        aria-labelledby="active-lottery-heading"
+        className="mb-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200 sm:p-6"
       >
-        <div className="relative z-10 max-w-2xl py-8 lg:py-12">
-          <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#e4eadf] bg-white/80 px-3.5 py-2 text-xs font-semibold tracking-wide text-[#466255]">
-            <span className="size-2 rounded-full bg-[#9cbd56]" />
-            A little more possible, together
-          </p>
-          <h1 className="max-w-xl text-5xl leading-[1.08] font-semibold tracking-[-0.055em] text-[#183b35] sm:text-6xl lg:text-7xl">
-            Big plans are better{" "}
-            <span className="font-serif font-normal italic text-[#799748]">
-              together.
-            </span>
-          </h1>
-          <p className="mt-6 max-w-lg text-base leading-7 text-[#65736d] sm:text-lg sm:leading-8">
-            Make a plan with your people, keep track of every step, and bring
-            your shared goals a little closer with እጣየ.
-          </p>
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-            <a
-              href="#get-started"
-              className="inline-flex min-h-13 items-center justify-center gap-3 rounded-full bg-[#183b35] px-6 py-3.5 text-sm font-semibold text-white transition-transform hover:-translate-y-0.5 hover:bg-[#245247]"
-            >
-              Start your pool
-              <span aria-hidden="true" className="text-lg leading-none">
-                ↗
-              </span>
-            </a>
-            <a
-              href="#features"
-              className="inline-flex min-h-13 items-center justify-center rounded-full px-6 py-3.5 text-sm font-semibold text-[#36554a] transition-colors hover:bg-[#eaf0e7]"
-            >
-              See how it works
-            </a>
-          </div>
-          <div className="mt-10 flex items-center gap-3">
-            <div className="flex -space-x-2">
-              <span className="flex size-8 items-center justify-center rounded-full border-2 border-[#f7f8f4] bg-[#d6a57b] text-[10px] font-semibold text-white">
-                A
-              </span>
-              <span className="flex size-8 items-center justify-center rounded-full border-2 border-[#f7f8f4] bg-[#829b7e] text-[10px] font-semibold text-white">
-                M
-              </span>
-              <span className="flex size-8 items-center justify-center rounded-full border-2 border-[#f7f8f4] bg-[#bd8777] text-[10px] font-semibold text-white">
-                S
-              </span>
-            </div>
-            <p className="text-xs text-[#748079]">
-              Good things grow better together
-            </p>
-          </div>
-        </div>
-
-        <div className="relative mx-auto w-full max-w-xl lg:max-w-none">
-          <div className="absolute -right-10 -top-10 size-40 rounded-full bg-[#e6edc9] blur-3xl sm:size-56" />
-          <div className="absolute -bottom-12 -left-10 size-48 rounded-full bg-[#dcebe3] blur-3xl" />
-          <div className="relative overflow-hidden rounded-[2rem] bg-[#153d36] px-6 py-7 text-white shadow-[0_32px_80px_-36px_rgba(24,59,53,0.65)] sm:px-9 sm:py-9">
-            <div className="absolute -right-24 -top-32 size-80 rounded-full border border-white/10" />
-            <div className="absolute -right-12 -top-20 size-56 rounded-full border border-white/10" />
-            <div className="relative flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium tracking-wide text-white/60">
-                  YOUR CIRCLE
-                </p>
-                <p className="mt-1 text-lg font-semibold">Weekend getaway</p>
-              </div>
-              <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs text-[#d3f27a]">
-                On track
-              </span>
-            </div>
-
-            <div className="relative mt-9 rounded-2xl border border-white/10 bg-white/[0.07] p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-sm text-white/60">Shared goal</p>
-                  <p className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
-                    $2,450
-                  </p>
-                </div>
-                <span className="flex size-11 items-center justify-center rounded-full bg-[#d3f27a] text-[#183b35]">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    className="size-5"
-                  >
-                    <path
-                      d="M12 3v18m5-13H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="1.8"
-                    />
-                  </svg>
-                </span>
-              </div>
-              <div className="mt-6 h-2 overflow-hidden rounded-full bg-white/15">
-                <div className="h-full w-[68%] rounded-full bg-[#d3f27a]" />
-              </div>
-              <div className="mt-2 flex justify-between text-xs text-white/55">
-                <span>68% of goal</span>
-                <span>$3,600 target</span>
-              </div>
-            </div>
-
-            <div className="relative mt-5 flex items-center justify-between rounded-2xl bg-[#dce8d2] p-4 text-[#183b35]">
-              <div className="flex items-center gap-3">
-                <span className="flex size-10 items-center justify-center rounded-full bg-white text-sm font-semibold">
-                  L
-                </span>
-                <span>
-                  <span className="block text-sm font-semibold">Liya added</span>
-                  <span className="block text-xs text-[#738178]">
-                    This week
-                  </span>
-                </span>
-              </div>
-              <span className="text-sm font-semibold">+$150</span>
-            </div>
-
-            <div className="relative mt-6 flex items-center justify-between">
-              <div className="flex -space-x-2">
-                {["A", "M", "L", "T"].map((initial, index) => (
-                  <span
-                    key={initial}
-                    className={`flex size-8 items-center justify-center rounded-full border-2 border-[#153d36] text-[10px] font-semibold text-[#183b35] ${
-                      ["bg-[#e5b997]", "bg-[#c6d590]", "bg-[#f1d78f]", "bg-[#d6b7d8]"][
-                        index
-                      ]
-                    }`}
-                  >
-                    {initial}
-                  </span>
-                ))}
-              </div>
-              <p className="text-xs text-white/60">4 friends in this pool</p>
-            </div>
-          </div>
-          <p className="relative mt-4 text-center text-xs tracking-wide text-[#839087]">
-            A clearer view of what you can do together.
-          </p>
-        </div>
-      </section>
-
-      <section id="features" className="bg-white py-20 sm:py-24">
-        <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-10">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="text-xs font-semibold tracking-[0.18em] text-[#799748] uppercase">
-              Made for your circle
-            </p>
-            <h2 className="mt-4 text-3xl font-semibold tracking-[-0.04em] text-[#183b35] sm:text-4xl">
-              One simple place to move forward.
-            </h2>
-            <p className="mt-4 text-base leading-7 text-[#748079]">
-              Less keeping up with details. More time focused on the goals
-              you share.
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-4 md:grid-cols-3">
-            {features.map((feature) => (
-              <article
-                key={feature.number}
-                className="group rounded-3xl border border-[#e9ede7] bg-[#fbfcfa] p-6 transition-all hover:-translate-y-1 hover:border-[#d7e1ce] hover:shadow-[0_20px_50px_-36px_rgba(24,59,53,0.35)] sm:p-8"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="flex size-12 items-center justify-center rounded-2xl bg-[#edf2e7] text-[#537044] transition-colors group-hover:bg-[#dce8d2]">
-                    {feature.icon}
-                  </span>
-                  <span className="text-xs font-medium tracking-widest text-[#a6afa7]">
-                    {feature.number}
-                  </span>
-                </div>
-                <h3 className="mt-8 text-lg font-semibold tracking-tight text-[#183b35]">
-                  {feature.title}
-                </h3>
-                <p className="mt-3 text-sm leading-6 text-[#748079]">
-                  {feature.description}
-                </p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section id="about" className="bg-[#f3f5ef] px-5 py-16 sm:px-8 sm:py-20">
-        <div
-          id="get-started"
-          className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-7 rounded-[2rem] bg-[#e8eddd] px-7 py-9 sm:px-10 md:flex-row md:items-center lg:px-14 lg:py-11"
-        >
-          <div>
-            <p className="text-xs font-semibold tracking-[0.18em] text-[#799748] uppercase">
-              Your next chapter starts here
-            </p>
-            <h2 className="mt-3 max-w-xl text-3xl font-semibold tracking-[-0.04em] text-[#183b35] sm:text-4xl">
-              What could you do together?
-            </h2>
-          </div>
-          <a
-            href="mailto:hello@etaye.app"
-            className="inline-flex shrink-0 items-center justify-center gap-3 rounded-full bg-[#183b35] px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#245247]"
+        <div className="mb-4 flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="size-2 rounded-full bg-emerald-500"
+          />
+          <h2
+            id="active-lottery-heading"
+            className="text-base font-semibold text-gray-900"
           >
-            Get in touch
-            <span aria-hidden="true" className="text-lg leading-none">
-              ↗
-            </span>
-          </a>
+            Active Lottery
+          </h2>
         </div>
+
+        {lotteriesLoading ? (
+          <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+            Loading active lotteries...
+          </p>
+        ) : lotteriesError ? (
+          <p role="alert" className="rounded-xl bg-red-50 px-4 py-6 text-center text-sm text-red-700">
+            {lotteriesError}
+          </p>
+        ) : lotteries.length === 0 ? (
+          <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
+            No active lotteries right now.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {lotteries.map((lottery) => {
+              const taken = takenCounts[String(lottery.id)] ?? 0;
+              const total = Math.max(lottery.total_tickets, 0);
+              const available = Math.max(total - taken, 0);
+              const progress = total > 0 ? Math.min((taken / total) * 100, 100) : 0;
+
+              return (
+                <article
+                  key={String(lottery.id)}
+                  className="rounded-xl border border-gray-100 p-4"
+                >
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium text-gray-600">
+                        {lottery.title}
+                      </p>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">
+                        <TrophyIcon className="size-4 text-amber-500" />
+                        <span className="text-sm font-medium">
+                          {lottery.prize_title ?? "Prize details"}
+                        </span>
+                      </span>
+                    </div>
+                    <Link
+                      href={`/lotteries/${lottery.id}`}
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                    >
+                      Buy <span aria-hidden="true">-&gt;</span>
+                    </Link>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5">
+                      <span aria-hidden="true" className="text-lg text-emerald-700">
+                        ETB
+                      </span>
+                      <div>
+                        <p className="text-xs text-gray-500">Ticket price</p>
+                        <p className="text-sm font-medium text-gray-900">
+                          {lottery.ticket_price.toLocaleString()} ETB
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5">
+                      <span aria-hidden="true" className="text-lg text-emerald-700">
+                        ◷
+                      </span>
+                      <div>
+                        <p className="text-xs text-gray-500">Draw date</p>
+                        <p className="text-sm font-medium text-gray-900">
+                          {formatDrawDate(lottery.draw_date)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5">
+                      <span aria-hidden="true" className="text-lg text-emerald-700">
+                        {available}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex justify-between gap-2 text-xs">
+                          <span className="text-gray-500">Tickets available</span>
+                          <span className="font-medium text-gray-700">
+                            {taken}/{total} taken
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-sm font-medium text-gray-900">
+                          {available} of {total} remaining · {daysUntilDraw(lottery.draw_date)}
+                        </p>
+                        <div
+                          aria-label={`${Math.round(progress)}% of tickets taken`}
+                          className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200"
+                          role="progressbar"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round(progress)}
+                        >
+                          <div
+                            className="h-full rounded-full bg-emerald-600 transition-all"
+                            style={{ width: `${progress}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
-      <footer className="bg-[#f3f5ef]">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 border-t border-[#e2e7de] px-5 py-7 text-xs text-[#7c8981] sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10">
-          <a href="#home" className="font-semibold text-[#385448]">
-            እጣየ <span className="font-normal text-[#8b978e]">· etaye</span>
-          </a>
-          <p>Growing good things, together.</p>
-          <p>© Etaye</p>
+      <section
+        aria-labelledby="check-ticket-heading"
+        className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-200 sm:p-8"
+      >
+        <div className="mb-6">
+          <h2
+            id="check-ticket-heading"
+            className="text-xl font-bold text-gray-900"
+          >
+            Check Your Ticket
+          </h2>
+          <p className="mt-1 text-sm text-gray-500">
+            Select a lottery and enter your ticket number to check its status.
+          </p>
         </div>
-      </footer>
+
+        <form
+          onSubmit={checkTicket}
+          className="grid gap-4 md:grid-cols-[1fr_1fr_auto]"
+        >
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-gray-700">
+              Lottery
+            </span>
+            <select
+              value={selectedLottery}
+              onChange={(event) => {
+                setSelectedLottery(event.target.value);
+                setResult(null);
+              }}
+              className="min-h-12 w-full rounded-xl border border-gray-300 bg-white px-3 text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+            >
+              {lotteryOptions.map((lottery) => (
+                <option key={String(lottery.id)} value={String(lottery.id)}>
+                  {lottery.title}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="mb-2 block text-sm font-medium text-gray-700">
+              Ticket Number
+            </span>
+            <input
+              type="text"
+              value={ticketNumber}
+              onChange={(event) => {
+                setTicketNumber(event.target.value);
+                setResult(null);
+              }}
+              placeholder="E.G. NY26-0016"
+              autoComplete="off"
+              className="min-h-12 w-full rounded-xl border border-gray-300 px-3 text-gray-900 uppercase outline-none placeholder:normal-case placeholder:text-gray-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+            />
+          </label>
+
+          <div className="flex items-end">
+            <button
+              type="submit"
+              disabled={checkingTicket || !selectedLottery}
+              className="min-h-12 w-full rounded-xl bg-emerald-600 px-7 py-3 font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
+            >
+              {checkingTicket ? "Checking..." : "Check"}
+            </button>
+          </div>
+        </form>
+
+        {(result?.kind === "winner" || result?.kind === "valid") && (
+          <div
+            role="status"
+            className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800"
+          >
+            <span className="flex size-9 items-center justify-center rounded-full bg-emerald-100">
+              <TrophyIcon
+                className={`size-5 ${
+                  result.kind === "winner"
+                    ? "text-amber-500"
+                    : "text-emerald-700"
+                }`}
+              />
+            </span>
+            <div>
+              <p className="font-semibold capitalize">{result.kind}</p>
+              <p className="text-sm">
+                {result.orderRef} · Ticket {result.status} · Order{" "}
+                {result.orderStatus}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {result?.kind === "not-found" && (
+          <div
+            role="status"
+            className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800"
+          >
+            <p className="font-semibold">Not Found</p>
+            <p className="mt-1 text-sm">
+              Ticket number not found in this lottery.
+            </p>
+          </div>
+        )}
+        {result?.kind === "error" && (
+          <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">
+            {result.message}
+          </p>
+        )}
+      </section>
     </main>
   );
 }
