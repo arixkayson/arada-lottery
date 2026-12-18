@@ -1,4 +1,5 @@
 import { jsonNoStore } from "@/lib/api-response";
+import { getEthiopianPhoneSearchValues } from "@/lib/phone-auth";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
 type CustomerOrder = {
@@ -14,29 +15,6 @@ type CustomerOrder = {
   created_at: string;
 };
 
-function getPhoneSearchValues(phone: string) {
-  const trimmed = phone.trim();
-  const digits = trimmed.replace(/\D/g, "");
-  let normalized =
-    digits.startsWith("251") && digits.length === 12
-      ? `0${digits.slice(3)}`
-      : digits;
-  if (digits.length === 9 && /^[79]/.test(digits)) {
-    normalized = `0${digits}`;
-  }
-
-  if (!/^0[79]\d{8}$/.test(normalized)) return null;
-
-  const values = [
-    trimmed,
-    digits,
-    normalized,
-    `+251${normalized.slice(1)}`,
-    `251${normalized.slice(1)}`,
-  ];
-  return Array.from(new Set(values.filter(Boolean)));
-}
-
 export async function POST(request: Request) {
   let parsed: unknown;
   try {
@@ -49,42 +27,18 @@ export async function POST(request: Request) {
   }
   const body = parsed as {
     phone?: unknown;
-    order_ref?: unknown;
   };
 
-  if (
-    typeof body.phone !== "string" ||
-    typeof body.order_ref !== "string" ||
-    !body.order_ref.trim() ||
-    body.order_ref.trim().length > 120 ||
-    !/^[a-z0-9-]+$/i.test(body.order_ref.trim())
-  ) {
-    return jsonNoStore(
-      { error: "Enter a valid phone number and order reference." },
-      400,
-    );
+  if (typeof body.phone !== "string" || !body.phone.trim()) {
+    return jsonNoStore({ error: "Enter a valid Ethiopian mobile number." }, 400);
   }
-  const phoneValues = getPhoneSearchValues(body.phone);
+  const phoneValues = getEthiopianPhoneSearchValues(body.phone);
   if (!phoneValues) {
     return jsonNoStore({ error: "Enter a valid Ethiopian mobile number." }, 400);
   }
-  const orderRef = body.order_ref.trim();
 
   try {
     const supabase = createSupabaseAdminClient();
-    const { data: matchedOrder, error: matchedOrderError } = await supabase
-      .from("orders")
-      .select("id")
-      .in("customer_phone", phoneValues)
-      .ilike("order_ref", orderRef)
-      .maybeSingle();
-    if (matchedOrderError) {
-      throw new Error(
-        `Could not verify customer order: ${matchedOrderError.message}`,
-      );
-    }
-    if (!matchedOrder) return jsonNoStore({ orders: [] });
-
     const { data: orders, error: ordersError } = await supabase
       .from("orders")
       .select(
@@ -98,6 +52,10 @@ export async function POST(request: Request) {
     }
 
     const customerOrders = (orders ?? []) as unknown as CustomerOrder[];
+    if (customerOrders.length === 0) {
+      return jsonNoStore({ orders: [] });
+    }
+
     const orderIds = customerOrders.map((order) => order.id);
     const lotteryIds = Array.from(
       new Set(customerOrders.map((order) => order.lottery_id)),

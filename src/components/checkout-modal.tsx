@@ -6,6 +6,11 @@ import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { siteConfig } from "@/config/site";
 import {
+  isValidEthiopianPhone,
+  normalizeEthiopianPhone,
+} from "@/lib/phone-auth";
+import { saveRecentPhone } from "@/lib/recent-phones";
+import {
   getReceiptMimeType,
   RECEIPT_MAX_SIZE,
 } from "@/lib/receipt-file";
@@ -343,10 +348,26 @@ export default function CheckoutModal({
         throw new Error(result.error ?? "Could not complete your purchase.");
       }
 
+      const normalizedPhone = normalizeEthiopianPhone(phoneNumber.trim());
+      if (isValidEthiopianPhone(normalizedPhone)) {
+        try {
+          window.localStorage.setItem(
+            "pool_platform_last_phone",
+            normalizedPhone,
+          );
+          saveRecentPhone(normalizedPhone);
+        } catch (error) {
+          console.error("Could not save the checkout phone in local storage.", {
+            message:
+              error instanceof Error ? error.message : "Unknown storage error",
+          });
+        }
+      }
+
       try {
         window.sessionStorage.setItem(
           "arada:checkout-phone",
-          phoneNumber.trim(),
+          normalizedPhone || phoneNumber.trim(),
         );
         window.sessionStorage.setItem(
           "arada:checkout-order-ref",

@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
+import { isValidEthiopianPhone } from "@/lib/phone-auth";
 import {
   clearRecentPhones,
   normalizePhone,
@@ -40,6 +41,9 @@ type TicketCheckResult = {
 const CHECKOUT_PHONE_SESSION_KEY = "arada:checkout-phone";
 const CHECKOUT_ORDER_REF_SESSION_KEY = "arada:checkout-order-ref";
 const CHECKOUT_SESSION_CHANGED_EVENT = "arada:checkout-session-changed";
+const LAST_PHONE_STORAGE_KEY = "pool_platform_last_phone";
+const CACHED_TICKETS_STORAGE_KEY = "pool_platform_cached_tickets";
+const GUEST_STORAGE_CHANGED_EVENT = "arada:guest-storage-changed";
 
 type PortalTicket = Pick<
   TicketRow,
@@ -64,16 +68,97 @@ type PortalOrder = Pick<
   tickets: PortalTicket[];
 };
 
-async function fetchCustomerOrders(
+type CachedTicketsEntry = {
+  phone: string;
+  orders: PortalOrder[];
+};
+
+function saveLastPhone(phone: string) {
+  const normalized = normalizePhone(phone);
+  if (!isValidEthiopianPhone(normalized)) return;
+  window.localStorage.setItem(LAST_PHONE_STORAGE_KEY, normalized);
+  window.dispatchEvent(new Event(GUEST_STORAGE_CHANGED_EVENT));
+}
+
+function parseCachedTicketsSnapshot(
+  raw: string,
   phone: string,
-  orderRef: string,
-  signal?: AbortSignal,
-) {
+): PortalOrder[] | null {
+  const normalized = normalizePhone(phone);
+  if (!normalized || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedTicketsEntry> | null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.phone !== "string" ||
+      !Array.isArray(parsed.orders)
+    ) {
+      return null;
+    }
+    if (normalizePhone(parsed.phone) !== normalized) return null;
+    return parsed.orders;
+  } catch {
+    return null;
+  }
+}
+
+function readCachedTickets(phone: string): PortalOrder[] | null {
+  try {
+    const raw = window.localStorage.getItem(CACHED_TICKETS_STORAGE_KEY) ?? "";
+    return parseCachedTicketsSnapshot(raw, phone);
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedTickets(phone: string, orders: PortalOrder[]) {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return;
+  try {
+    const payload: CachedTicketsEntry = { phone: normalized, orders };
+    window.localStorage.setItem(
+      CACHED_TICKETS_STORAGE_KEY,
+      JSON.stringify(payload),
+    );
+    window.dispatchEvent(new Event(GUEST_STORAGE_CHANGED_EVENT));
+  } catch (error) {
+    console.error("Could not cache tickets in local storage.", {
+      message:
+        error instanceof Error ? error.message : "Unknown storage error",
+    });
+  }
+}
+
+function clearSavedGuestSession() {
+  try {
+    window.localStorage.removeItem(LAST_PHONE_STORAGE_KEY);
+    window.localStorage.removeItem(CACHED_TICKETS_STORAGE_KEY);
+  } catch (error) {
+    console.error("Could not clear saved tickets from local storage.", {
+      message:
+        error instanceof Error ? error.message : "Unknown storage error",
+    });
+  }
+  try {
+    window.sessionStorage.removeItem(CHECKOUT_PHONE_SESSION_KEY);
+    window.sessionStorage.removeItem(CHECKOUT_ORDER_REF_SESSION_KEY);
+  } catch (error) {
+    console.error("Could not clear the checkout phone for this session.", {
+      message:
+        error instanceof Error ? error.message : "Unknown storage error",
+    });
+  }
+  window.dispatchEvent(new Event(CHECKOUT_SESSION_CHANGED_EVENT));
+  window.dispatchEvent(new Event(GUEST_STORAGE_CHANGED_EVENT));
+}
+
+async function fetchCustomerOrders(phone: string, signal?: AbortSignal) {
   const response = await fetch("/api/tickets/lookup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     cache: "no-store",
-    body: JSON.stringify({ phone, order_ref: orderRef }),
+    body: JSON.stringify({ phone }),
     signal,
   });
   const result = (await response.json()) as {
@@ -184,6 +269,47 @@ function getCheckoutOrderRefSnapshot() {
 }
 
 function getServerCheckoutOrderRefSnapshot() {
+  return "";
+}
+
+function subscribeToGuestStorage(onStoreChange: () => void) {
+  function handleStorage(event: StorageEvent) {
+    if (
+      event.key === null ||
+      event.key === LAST_PHONE_STORAGE_KEY ||
+      event.key === CACHED_TICKETS_STORAGE_KEY
+    ) {
+      onStoreChange();
+    }
+  }
+
+  window.addEventListener("storage", handleStorage);
+  window.addEventListener(GUEST_STORAGE_CHANGED_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", handleStorage);
+    window.removeEventListener(GUEST_STORAGE_CHANGED_EVENT, onStoreChange);
+  };
+}
+
+function getLastPhoneSnapshot() {
+  try {
+    const saved = window.localStorage.getItem(LAST_PHONE_STORAGE_KEY) ?? "";
+    const normalized = normalizePhone(saved);
+    return isValidEthiopianPhone(normalized) ? normalized : "";
+  } catch {
+    return "";
+  }
+}
+
+function getCachedTicketsSnapshot() {
+  try {
+    return window.localStorage.getItem(CACHED_TICKETS_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function getServerEmptySnapshot() {
   return "";
 }
 
@@ -413,6 +539,16 @@ export default function MyTicketsPage() {
     getCheckoutOrderRefSnapshot,
     getServerCheckoutOrderRefSnapshot,
   );
+  const savedLastPhone = useSyncExternalStore(
+    subscribeToGuestStorage,
+    getLastPhoneSnapshot,
+    getServerEmptySnapshot,
+  );
+  const cachedTicketsSnapshot = useSyncExternalStore(
+    subscribeToGuestStorage,
+    getCachedTicketsSnapshot,
+    getServerEmptySnapshot,
+  );
   const recentData = useMemo(() => {
     if (
       recentSnapshot === SERVER_RECENT_SNAPSHOT ||
@@ -444,20 +580,14 @@ export default function MyTicketsPage() {
   }, [recentSnapshot]);
   const [orders, setOrders] = useState<PortalOrder[]>([]);
   const [loadingLookup, setLoadingLookup] = useState(false);
+  const [refreshingLookup, setRefreshingLookup] = useState(false);
   const [lookupSequence, setLookupSequence] = useState(0);
   const [loadedPhone, setLoadedPhone] = useState("");
-  const [loadedOrderRef, setLoadedOrderRef] = useState("");
   const [databaseError, setDatabaseError] = useState("");
   const [phoneInputOverride, setPhoneInputOverride] = useState<string | null>(
     null,
   );
   const [searchedPhoneOverride, setSearchedPhoneOverride] = useState<
-    string | null
-  >(null);
-  const [orderRefInputOverride, setOrderRefInputOverride] = useState<
-    string | null
-  >(null);
-  const [searchedOrderRefOverride, setSearchedOrderRefOverride] = useState<
     string | null
   >(null);
   const [toastOverride, setToastOverride] = useState<PortalToast[] | null>(
@@ -479,26 +609,33 @@ export default function MyTicketsPage() {
   const phoneInputTouched = useRef(false);
   const lookupControllerRef = useRef<AbortController | null>(null);
   const startedLookupRef = useRef<string | null>(null);
+  const loadedPhoneRef = useRef("");
+  const hasCachedOrdersRef = useRef(false);
   const recentPhones = recentData.phones;
   const queryParams = useMemo(
     () => new URLSearchParams(locationSnapshot),
     [locationSnapshot],
   );
-  const searchedPhone = searchedPhoneOverride ?? checkoutPhone;
-  const phoneInput = phoneInputOverride ?? checkoutPhone;
-  const searchedOrderRef =
-    searchedOrderRefOverride ?? checkoutOrderRef;
-  const orderRefInput = orderRefInputOverride ?? checkoutOrderRef;
+  const searchedPhone =
+    searchedPhoneOverride ?? (checkoutPhone || savedLastPhone);
+  const phoneInput = phoneInputOverride ?? (checkoutPhone || savedLastPhone);
   const orderSentFromQuery = queryParams.get("orderSent") === "1";
   const normalizedSearchPhone = normalizePhone(searchedPhone);
+  const cachedOrdersForPhone = useMemo(
+    () =>
+      parseCachedTicketsSnapshot(cachedTicketsSnapshot, normalizedSearchPhone),
+    [cachedTicketsSnapshot, normalizedSearchPhone],
+  );
+  const hasServerOrdersForPhone =
+    Boolean(normalizedSearchPhone) && loadedPhone === normalizedSearchPhone;
   const ordersReady =
-    Boolean(normalizedSearchPhone) &&
-    Boolean(searchedOrderRef) &&
-    loadedPhone === normalizedSearchPhone &&
-    loadedOrderRef.toLowerCase() === searchedOrderRef.trim().toLowerCase();
+    hasServerOrdersForPhone || cachedOrdersForPhone !== null;
   const phoneOrders = useMemo(
-    () => (ordersReady ? orders : []),
-    [ordersReady, orders],
+    () =>
+      hasServerOrdersForPhone
+        ? orders
+        : (cachedOrdersForPhone ?? []),
+    [hasServerOrdersForPhone, orders, cachedOrdersForPhone],
   );
   const lotteryOptions = Array.from(
     new Map(
@@ -515,7 +652,6 @@ export default function MyTicketsPage() {
     const isOrderArrival =
       orderSentFromQuery &&
       searchedPhoneOverride === null &&
-      searchedOrderRefOverride === null &&
       Boolean(checkoutPhone) &&
       Boolean(checkoutOrderRef) &&
       normalizePhone(checkoutPhone) === normalizedSearchPhone;
@@ -559,7 +695,6 @@ export default function MyTicketsPage() {
     checkoutOrderRef,
     searchedPhone,
     searchedPhoneOverride,
-    searchedOrderRefOverride,
   ]);
   const visibleToasts = toastOverride ?? queryToasts;
   const storageError =
@@ -624,11 +759,16 @@ export default function MyTicketsPage() {
   }, new Map<string, PortalOrder[]>());
 
   useEffect(() => {
+    loadedPhoneRef.current = loadedPhone;
+    hasCachedOrdersRef.current = cachedOrdersForPhone !== null;
+  }, [loadedPhone, cachedOrdersForPhone]);
+
+  useEffect(() => {
     function prefillFromUser(user: User | null) {
       if (
         orderSentFromQuery ||
         checkoutPhone ||
-        checkoutOrderRef ||
+        savedLastPhone ||
         phoneInputTouched.current ||
         !user
       ) {
@@ -661,7 +801,7 @@ export default function MyTicketsPage() {
     });
 
     return () => subscription.unsubscribe();
-  }, [checkoutOrderRef, checkoutPhone, orderSentFromQuery]);
+  }, [checkoutPhone, orderSentFromQuery, savedLastPhone]);
 
   function downloadCustomerTicket(order: PortalOrder, ticket: PortalTicket) {
     setDownloadError("");
@@ -682,48 +822,55 @@ export default function MyTicketsPage() {
   }
 
   useEffect(() => {
-    if (!normalizedSearchPhone || !searchedOrderRef.trim()) {
-      setLoadingLookup(false);
+    if (!isValidEthiopianPhone(normalizedSearchPhone)) {
       return;
     }
 
-    const requestKey = `${lookupSequence}:${normalizedSearchPhone}:${searchedOrderRef
-      .trim()
-      .toLowerCase()}`;
+    const requestKey = `${lookupSequence}:${normalizedSearchPhone}`;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       if (startedLookupRef.current === requestKey) return;
       startedLookupRef.current = requestKey;
       lookupControllerRef.current = controller;
-      setLoadingLookup(true);
+      const hasExistingOrders =
+        loadedPhoneRef.current === normalizedSearchPhone ||
+        hasCachedOrdersRef.current;
+      setLoadingLookup(!hasExistingOrders);
+      setRefreshingLookup(hasExistingOrders);
 
-      void fetchCustomerOrders(
-        normalizedSearchPhone,
-        searchedOrderRef,
-        controller.signal,
-      )
+      void fetchCustomerOrders(normalizedSearchPhone, controller.signal)
         .then((customerOrders) => {
           if (controller.signal.aborted) return;
+          loadedPhoneRef.current = normalizedSearchPhone;
           setOrders(customerOrders);
           setDatabaseError("");
           setLoadedPhone(normalizedSearchPhone);
-          setLoadedOrderRef(searchedOrderRef.trim());
+          saveLastPhone(normalizedSearchPhone);
+          saveCachedTickets(normalizedSearchPhone, customerOrders);
         })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
-          setOrders([]);
-          setDatabaseError(
+          const message =
             error instanceof Error
               ? error.message
-              : "Could not connect to the ticket service. Please try again.",
-          );
+              : "Could not connect to the ticket service. Please try again.";
+          if (
+            loadedPhoneRef.current === normalizedSearchPhone ||
+            hasCachedOrdersRef.current
+          ) {
+            setDatabaseError(message);
+            return;
+          }
+          loadedPhoneRef.current = normalizedSearchPhone;
+          setOrders([]);
+          setDatabaseError(message);
           setLoadedPhone(normalizedSearchPhone);
-          setLoadedOrderRef(searchedOrderRef.trim());
         })
         .finally(() => {
           if (lookupControllerRef.current === controller) {
             lookupControllerRef.current = null;
             setLoadingLookup(false);
+            setRefreshingLookup(false);
           }
         });
     }, 0);
@@ -735,21 +882,33 @@ export default function MyTicketsPage() {
         lookupControllerRef.current = null;
       }
     };
-  }, [lookupSequence, normalizedSearchPhone, searchedOrderRef]);
+  }, [lookupSequence, normalizedSearchPhone]);
 
-  function searchByPhone(phone: string, orderRef: string) {
+  function searchByPhone(phone: string) {
     const trimmedPhone = phone.trim();
-    const trimmedOrderRef = orderRef.trim();
+    const normalized = normalizePhone(trimmedPhone);
+    const effectivePhone = isValidEthiopianPhone(normalized)
+      ? normalized
+      : trimmedPhone;
+    const cachedOrders = isValidEthiopianPhone(normalized)
+      ? readCachedTickets(normalized)
+      : null;
+
     phoneInputTouched.current = true;
-    setPhoneInputOverride(trimmedPhone);
-    setSearchedPhoneOverride(trimmedPhone);
-    setOrderRefInputOverride(trimmedOrderRef);
-    setSearchedOrderRefOverride(trimmedOrderRef);
+    setPhoneInputOverride(effectivePhone);
+    setSearchedPhoneOverride(effectivePhone);
     setLoadingLookup(false);
+    setRefreshingLookup(false);
     setLookupSequence((current) => current + 1);
-    setLoadedPhone("");
-    setLoadedOrderRef("");
-    setOrders([]);
+    if (cachedOrders && isValidEthiopianPhone(normalized)) {
+      loadedPhoneRef.current = normalized;
+      setLoadedPhone(normalized);
+      setOrders(cachedOrders);
+    } else {
+      loadedPhoneRef.current = "";
+      setLoadedPhone("");
+      setOrders([]);
+    }
     setDatabaseError("");
     setTicketSearch("");
     setTicketLookup("");
@@ -758,6 +917,16 @@ export default function MyTicketsPage() {
     setTicketNotFound(false);
     setCheckError("");
     setToastOverride(null);
+    if (isValidEthiopianPhone(normalized)) {
+      try {
+        saveLastPhone(normalized);
+      } catch (error) {
+        console.error("Could not save phone number in local storage.", {
+          message:
+            error instanceof Error ? error.message : "Unknown storage error",
+        });
+      }
+    }
     try {
       window.sessionStorage.removeItem(CHECKOUT_PHONE_SESSION_KEY);
       window.sessionStorage.removeItem(CHECKOUT_ORDER_REF_SESSION_KEY);
@@ -769,32 +938,36 @@ export default function MyTicketsPage() {
     }
     window.dispatchEvent(new Event(CHECKOUT_SESSION_CHANGED_EVENT));
 
-    try {
-      saveRecentPhone(trimmedPhone);
-      setStorageMessage("");
-    } catch (error) {
-      setStorageMessage(
-        error instanceof Error
-          ? error.message
-          : "Recent phone numbers could not be saved.",
-      );
+    if (effectivePhone) {
+      try {
+        saveRecentPhone(effectivePhone);
+        setStorageMessage("");
+      } catch (error) {
+        setStorageMessage(
+          error instanceof Error
+            ? error.message
+            : "Recent phone numbers could not be saved.",
+        );
+      }
     }
   }
 
   function submitPhoneSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    searchByPhone(phoneInput, orderRefInput);
+    searchByPhone(phoneInput);
   }
 
   function clearPhoneSearch() {
     phoneInputTouched.current = true;
+    startedLookupRef.current = null;
+    loadedPhoneRef.current = "";
+    hasCachedOrdersRef.current = false;
     setPhoneInputOverride("");
     setSearchedPhoneOverride("");
-    setOrderRefInputOverride("");
-    setSearchedOrderRefOverride("");
+    setLoadingLookup(false);
+    setRefreshingLookup(false);
     setOrders([]);
     setLoadedPhone("");
-    setLoadedOrderRef("");
     setDatabaseError("");
     setTicketSearch("");
     setTicketLookup("");
@@ -802,16 +975,7 @@ export default function MyTicketsPage() {
     setTicketCheckResults([]);
     setTicketNotFound(false);
     setToastOverride([]);
-    try {
-      window.sessionStorage.removeItem(CHECKOUT_PHONE_SESSION_KEY);
-      window.sessionStorage.removeItem(CHECKOUT_ORDER_REF_SESSION_KEY);
-    } catch (error) {
-      console.error("Could not clear the checkout phone for this session.", {
-        message:
-          error instanceof Error ? error.message : "Unknown storage error",
-      });
-    }
-    window.dispatchEvent(new Event(CHECKOUT_SESSION_CHANGED_EVENT));
+    clearSavedGuestSession();
   }
 
   function clearRecent() {
@@ -835,10 +999,8 @@ export default function MyTicketsPage() {
       setTicketNotFound(true);
       return;
     }
-    if (!searchedPhone.trim() || !searchedOrderRef.trim()) {
-      setCheckError(
-        "Enter both your phone number and order reference first.",
-      );
+    if (!searchedPhone.trim()) {
+      setCheckError("Enter your phone number first.");
       return;
     }
 
@@ -847,10 +1009,11 @@ export default function MyTicketsPage() {
     setTicketNotFound(false);
     setTicketCheckResults([]);
     try {
-      const customerOrders = await fetchCustomerOrders(
-        searchedPhone,
-        searchedOrderRef,
-      );
+      const customerOrders = await fetchCustomerOrders(searchedPhone);
+      const normalized = normalizePhone(searchedPhone);
+      if (isValidEthiopianPhone(normalized)) {
+        saveCachedTickets(normalized, customerOrders);
+      }
       const lotteryOrders = customerOrders.filter(
         (order) =>
           lotteryFilter === "all" ||
@@ -1003,7 +1166,7 @@ export default function MyTicketsPage() {
             </div>
             <span className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800">
               <span className="size-2 rounded-full bg-amber-400" />
-              Auto-Updating
+              {refreshingLookup ? "Refreshing..." : "Auto-Updating"}
             </span>
           </div>
 
@@ -1077,27 +1240,21 @@ export default function MyTicketsPage() {
                 </button>
               )}
             </label>
-            <label className="block min-w-0 flex-1">
-              <span className="sr-only">Search by order reference</span>
-              <input
-                type="text"
-                name="order_ref"
-                autoComplete="off"
-                required
-                value={orderRefInput}
-                onChange={(event) =>
-                  setOrderRefInputOverride(event.target.value)
-                }
-                placeholder="Order reference (e.g. ARD-ABC123)"
-                className="h-11 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
-              />
-            </label>
             <button
               type="submit"
               className="min-h-11 rounded-xl bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700"
             >
               Find
             </button>
+            {(searchedPhone || phoneInput) && (
+              <button
+                type="button"
+                onClick={clearPhoneSearch}
+                className="min-h-11 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-600 transition hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
+              >
+                Clear saved number / Switch phone
+              </button>
+            )}
           </form>
 
           {recentPhones.length > 0 && (
@@ -1109,7 +1266,7 @@ export default function MyTicketsPage() {
                 <button
                   key={phone}
                   type="button"
-                  onClick={() => searchByPhone(phone, orderRefInput)}
+                  onClick={() => searchByPhone(phone)}
                   className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:border-teal-300 hover:text-teal-700"
                 >
                   {phone}
@@ -1211,13 +1368,13 @@ export default function MyTicketsPage() {
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
                   Search by phone number to view ticket orders.
                 </p>
+              ) : !isValidEthiopianPhone(normalizedSearchPhone) ? (
+                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                  Enter a valid Ethiopian mobile number (e.g. 0911223344).
+                </p>
               ) : loadingLookup ? (
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
                   Loading your tickets...
-                </p>
-              ) : !searchedOrderRef.trim() ? (
-                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
-                  Enter your order reference to view ticket orders.
                 </p>
               ) : !ordersReady && !databaseError ? (
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
@@ -1380,9 +1537,12 @@ export default function MyTicketsPage() {
                                             <span
                                               className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${
                                                 ticket.status.toLowerCase() ===
-                                                "pending"
-                                                  ? "bg-amber-50 text-amber-800"
-                                                  : "bg-emerald-50 text-emerald-800"
+                                                "rejected"
+                                                  ? "bg-rose-50 text-rose-800"
+                                                  : ticket.status.toLowerCase() ===
+                                                      "pending"
+                                                    ? "bg-amber-50 text-amber-800"
+                                                    : "bg-emerald-50 text-emerald-800"
                                               }`}
                                             >
                                               {ticket.status}

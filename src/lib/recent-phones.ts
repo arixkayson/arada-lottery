@@ -1,3 +1,5 @@
+import { normalizeEthiopianPhone } from "@/lib/phone-auth";
+
 export const RECENT_PHONES_STORAGE_KEY = "arada:recent-phones";
 export const RECENT_PHONES_CHANGED_EVENT = "arada:recent-phones-changed";
 
@@ -20,10 +22,7 @@ function parseRecentPhones(value: string): string[] {
 }
 
 export function normalizePhone(phone: string) {
-  const digits = phone.replace(/\D/g, "");
-  return digits.startsWith("251") && digits.length === 12
-    ? `0${digits.slice(3)}`
-    : digits;
+  return normalizeEthiopianPhone(phone);
 }
 
 export function readRecentPhones(): string[] {
