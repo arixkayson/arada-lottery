@@ -3,7 +3,13 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
+import TicketStubDivider from "@/components/ticket-stub-divider";
 import TrophyIcon from "@/components/trophy-icon";
+import {
+  daysUntilDrawAmharic,
+  formatDrawDate,
+  formatPrizeDisplay,
+} from "@/lib/lottery-display";
 import { supabase } from "../../lib/supabase";
 import type { LotteryRow } from "../../lib/database.types";
 
@@ -28,32 +34,17 @@ type CheckResult =
   | { kind: "error"; message: string }
   | null;
 
-function formatSupabaseError(resource: string, error: {
-  code?: string;
-  message: string;
-}) {
+function formatSupabaseError(
+  resource: string,
+  error: {
+    code?: string;
+    message: string;
+  },
+) {
   if (error.code === "42501") {
     return `Supabase denied read access to ${resource} (42501). Check anon table grants and RLS policies.`;
   }
   return `Could not load ${resource}: ${error.message}`;
-}
-
-function formatDrawDate(drawDate: string) {
-  const date = new Date(drawDate);
-  return Number.isNaN(date.getTime())
-    ? drawDate
-    : date.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-}
-
-function daysUntilDraw(drawDate: string) {
-  const time = new Date(drawDate).getTime();
-  if (Number.isNaN(time)) return "—";
-  const days = Math.ceil((time - Date.now()) / 86_400_000);
-  return days > 0 ? `${days}d left` : "Draw closed";
 }
 
 export default function Home() {
@@ -82,9 +73,7 @@ export default function Home() {
 
       if (cancelled) return;
       if (lotteryError) {
-        setLotteriesError(
-          formatSupabaseError("lotteries", lotteryError),
-        );
+        setLotteriesError(formatSupabaseError("lotteries", lotteryError));
         setLotteriesLoading(false);
         return;
       }
@@ -106,16 +95,14 @@ export default function Home() {
       );
 
       if (cancelled) return;
-      const failedCount = countResults.find((result) => result.error);
+      const failedCount = countResults.find((res) => res.error);
       if (failedCount?.error) {
-        setLotteriesError(
-          formatSupabaseError("tickets", failedCount.error),
-        );
+        setLotteriesError(formatSupabaseError("tickets", failedCount.error));
         setLotteriesLoading(false);
         return;
       }
-      for (const result of countResults) {
-        counts[String(result.lotteryId)] = result.count ?? 0;
+      for (const res of countResults) {
+        counts[String(res.lotteryId)] = res.count ?? 0;
       }
 
       setLotteryOptions(allLotteries);
@@ -216,181 +203,195 @@ export default function Home() {
     }
   }
 
-  return (
-    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-6">
-      <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
-        <div className="grid items-center gap-3 md:grid-cols-[1fr_auto]">
-          <div className="max-w-2xl">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
-                አራዳ
-              </h1>
-              <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-700 sm:text-sm">
-                አራዳ ዲጂታል ሎተሪ
-              </span>
-            </div>
-            <h2 className="mt-2 text-lg font-semibold text-gray-800 sm:text-xl">
-              Buy Lottery Tickets Online
-            </h2>
-            <p className="mt-1 max-w-xl text-sm leading-5 text-gray-600">
-              Pick numbers and pay with Telebirr or Bank.
-            </p>
-          </div>
-          {lotteries[0] ? (
-            <Link
-              href={`/lotteries/${lotteries[0].id}`}
-              className="inline-flex min-h-9 items-center justify-center rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-            >
-              Buy Tickets Now
-            </Link>
-          ) : (
-            <button
-              type="button"
-              disabled
-              aria-label="Buy Tickets Now is unavailable until an open lottery loads"
-              className="inline-flex min-h-9 items-center justify-center rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white disabled:cursor-not-allowed"
-            >
-              Buy Tickets Now
-            </button>
-          )}
-        </div>
-      </section>
+  const featuredLottery = lotteries[0] ?? null;
+  const secondaryLotteries = lotteries.slice(1);
 
-      <section
-        aria-labelledby="active-lottery-heading"
-        className="mb-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200 sm:p-6"
-      >
-        <div className="mb-4 flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="size-2 rounded-full bg-emerald-500"
-          />
-          <h2
-            id="active-lottery-heading"
-            className="text-base font-semibold text-gray-900"
-          >
-            Active Lottery
-          </h2>
+  return (
+    <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#111827] sm:text-3xl">
+            ዕድልህን ዛሬ ቁረጥ
+          </h1>
+          <p className="mt-1 text-sm text-[#6B7280]">
+            የሚፈልጉትን ቁጥር ይምረጡና በ Telebirr ወይም በባንክ በቀላሉ ይክፈሉ
+          </p>
         </div>
+      </div>
+
+      <section aria-labelledby="active-lottery-heading" className="space-y-5">
+        <h2 id="active-lottery-heading" className="sr-only">
+          Active Lotteries
+        </h2>
 
         {lotteriesLoading ? (
-          <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
-            Loading active lotteries...
-          </p>
+          <div className="rounded-3xl bg-white p-8 text-center text-sm font-medium text-[#6B7280] shadow-sm ring-1 ring-[#064E3B]/10">
+            ዕጣዎች በመጫን ላይ ናቸው... (Loading active lotteries...)
+          </div>
         ) : lotteriesError ? (
-          <p role="alert" className="rounded-xl bg-red-50 px-4 py-6 text-center text-sm text-red-700">
+          <p
+            role="alert"
+            className="rounded-3xl border border-[#DC2626]/20 bg-red-50 p-6 text-center text-sm font-medium text-[#DC2626]"
+          >
             {lotteriesError}
           </p>
         ) : lotteries.length === 0 ? (
-          <p className="rounded-xl bg-gray-50 px-4 py-6 text-center text-sm text-gray-500">
-            No active lotteries right now.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            {lotteries.map((lottery) => {
-              const taken = takenCounts[String(lottery.id)] ?? 0;
-              const total = Math.max(lottery.total_tickets, 0);
-              const available = Math.max(total - taken, 0);
-              const progress = total > 0 ? Math.min((taken / total) * 100, 100) : 0;
-
-              return (
-                <article
-                  key={String(lottery.id)}
-                  className="rounded-xl border border-gray-100 p-4"
-                >
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium text-gray-600">
-                        {lottery.title}
-                      </p>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">
-                        <TrophyIcon className="size-4 text-amber-500" />
-                        <span className="text-sm font-medium">
-                          {lottery.prize_title ?? "Prize details"}
-                        </span>
-                      </span>
-                    </div>
-                    <Link
-                      href={`/lotteries/${lottery.id}`}
-                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-                    >
-                      Buy <span aria-hidden="true">-&gt;</span>
-                    </Link>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5">
-                      <span aria-hidden="true" className="text-lg text-emerald-700">
-                        ETB
-                      </span>
-                      <div>
-                        <p className="text-xs text-gray-500">Ticket price</p>
-                        <p className="text-sm font-medium text-gray-900">
-                          {lottery.ticket_price.toLocaleString()} ETB
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5">
-                      <span aria-hidden="true" className="text-lg text-emerald-700">
-                        ◷
-                      </span>
-                      <div>
-                        <p className="text-xs text-gray-500">Draw date</p>
-                        <p className="text-sm font-medium text-gray-900">
-                          {formatDrawDate(lottery.draw_date)}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5">
-                      <span aria-hidden="true" className="text-lg text-emerald-700">
-                        {available}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex justify-between gap-2 text-xs">
-                          <span className="text-gray-500">Tickets available</span>
-                          <span className="font-medium text-gray-700">
-                            {taken}/{total} taken
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-sm font-medium text-gray-900">
-                          {available} of {total} remaining · {daysUntilDraw(lottery.draw_date)}
-                        </p>
-                        <div
-                          aria-label={`${Math.round(progress)}% of tickets taken`}
-                          className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200"
-                          role="progressbar"
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={Math.round(progress)}
-                        >
-                          <div
-                            className="h-full rounded-full bg-emerald-600 transition-all"
-                            style={{ width: `${progress}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="rounded-3xl bg-white p-8 text-center text-sm font-medium text-[#6B7280] shadow-sm ring-1 ring-[#064E3B]/10">
+            በአሁኑ ጊዜ ክፍት የሆነ ዕጣ የለም። (No active lotteries right now.)
           </div>
+        ) : (
+          <>
+            {featuredLottery &&
+              (() => {
+                const taken = takenCounts[String(featuredLottery.id)] ?? 0;
+                const total = Math.max(featuredLottery.total_tickets, 0);
+                const available = Math.max(total - taken, 0);
+
+                return (
+                  <article className="relative overflow-hidden rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/15 sm:p-7">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-sm font-bold text-white ring-1 ring-white/15">
+                        <span
+                          aria-hidden="true"
+                          className="size-2 rounded-full bg-[#FACC15]"
+                        />
+                        {featuredLottery.title}
+                      </span>
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
+                        {daysUntilDrawAmharic(featuredLottery.draw_date)}
+                      </span>
+                    </div>
+
+                    <div className="mt-6 text-center sm:mt-7">
+                      <p className="text-xs font-semibold tracking-wider text-[#A7F3D0] uppercase sm:text-sm">
+                        ዋናው ሽልማት
+                      </p>
+                      <p className="mt-2 text-4xl font-extrabold tracking-tight text-[#FACC15] sm:text-5xl">
+                        {formatPrizeDisplay(featuredLottery.prize_title)}
+                      </p>
+                    </div>
+
+                    <TicketStubDivider variant="hero" />
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <p className="text-xs font-medium text-[#A7F3D0]">
+                          ቲኬት
+                        </p>
+                        <p className="mt-1 text-lg font-extrabold text-white">
+                          {featuredLottery.ticket_price.toLocaleString()} ብር
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs font-medium text-[#A7F3D0]">
+                          ዕጣ የሚወጣው
+                        </p>
+                        <p className="mt-1 text-base font-bold text-white sm:text-lg">
+                          {formatDrawDate(featuredLottery.draw_date)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="mt-4 text-center text-xs font-medium text-[#D1FAE5]">
+                      {available} ከ {total} ቁጥሮች ክፍት ናቸው
+                    </p>
+
+                    <Link
+                      href={`/lotteries/${featuredLottery.id}`}
+                      className="mt-4 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
+                    >
+                      <span>ቁጥር ምረጥ</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
+                  </article>
+                );
+              })()}
+
+            {secondaryLotteries.length > 0 && (
+              <div className="grid gap-4 md:grid-cols-2">
+                {secondaryLotteries.map((lottery) => {
+                  const taken = takenCounts[String(lottery.id)] ?? 0;
+                  const total = Math.max(lottery.total_tickets, 0);
+                  const progress =
+                    total > 0 ? Math.min((taken / total) * 100, 100) : 0;
+
+                  return (
+                    <article
+                      key={String(lottery.id)}
+                      className="relative overflow-hidden rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="text-base font-bold text-[#111827]">
+                          {lottery.title}
+                        </h3>
+                        <span className="text-xs font-semibold text-[#6B7280]">
+                          {formatDrawDate(lottery.draw_date)}
+                        </span>
+                      </div>
+
+                      <div className="mt-4">
+                        <p className="text-xs font-medium text-[#6B7280]">
+                          ሽልማት
+                        </p>
+                        <p className="mt-1 text-3xl font-extrabold tracking-tight text-[#0B6B46]">
+                          {formatPrizeDisplay(lottery.prize_title)}
+                        </p>
+                      </div>
+
+                      <TicketStubDivider variant="light" />
+
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#6B7280]">
+                          {taken} ከ {total} ተይዘዋል
+                        </span>
+                        <span className="font-bold text-[#111827]">
+                          ቲኬት {lottery.ticket_price.toLocaleString()} ብር
+                        </span>
+                      </div>
+
+                      <div
+                        aria-label={`${Math.round(progress)}% of tickets taken`}
+                        className="mt-2.5 h-2.5 overflow-hidden rounded-full bg-[#E5E7EB]"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(progress)}
+                      >
+                        <div
+                          className="h-full rounded-full bg-[#DC2626] transition-all"
+                          style={{ width: `${progress}%` }}
+                        />
+                      </div>
+
+                      <Link
+                        href={`/lotteries/${lottery.id}`}
+                        className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#0B6B46] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#064E3B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46]"
+                      >
+                        <span>ቁጥር ምረጥ</span>
+                        <span aria-hidden="true">→</span>
+                      </Link>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </section>
 
       <section
         aria-labelledby="check-ticket-heading"
-        className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-200 sm:p-8"
+        className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-7"
       >
-        <div className="mb-6">
+        <div className="mb-5">
           <h2
             id="check-ticket-heading"
-            className="text-xl font-bold text-gray-900"
+            className="text-lg font-extrabold text-[#111827] sm:text-xl"
           >
-            Check Your Ticket
+            ቲኬትዎን ያረጋግጡ (Check Your Ticket)
           </h2>
-          <p className="mt-1 text-sm text-gray-500">
-            Select a lottery and enter your ticket number to check its status.
+          <p className="mt-1 text-sm text-[#6B7280]">
+            ዕጣውን ይምረጡ እና የቲኬት ቁጥርዎን በማስገባት ሁኔታውን ይመልከቱ።
           </p>
         </div>
 
@@ -399,8 +400,8 @@ export default function Home() {
           className="grid gap-4 md:grid-cols-[1fr_1fr_auto]"
         >
           <label className="block">
-            <span className="mb-2 block text-sm font-medium text-gray-700">
-              Lottery
+            <span className="mb-2 block text-xs font-bold text-[#111827]">
+              ዕጣ (Lottery)
             </span>
             <select
               value={selectedLottery}
@@ -408,7 +409,7 @@ export default function Home() {
                 setSelectedLottery(event.target.value);
                 setResult(null);
               }}
-              className="min-h-12 w-full rounded-xl border border-gray-300 bg-white px-3 text-gray-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+              className="min-h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] outline-none transition focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
             >
               {lotteryOptions.map((lottery) => (
                 <option key={String(lottery.id)} value={String(lottery.id)}>
@@ -419,8 +420,8 @@ export default function Home() {
           </label>
 
           <label className="block">
-            <span className="mb-2 block text-sm font-medium text-gray-700">
-              Ticket Number
+            <span className="mb-2 block text-xs font-bold text-[#111827]">
+              የቲኬት ቁጥር (Ticket Number)
             </span>
             <input
               type="text"
@@ -429,9 +430,9 @@ export default function Home() {
                 setTicketNumber(event.target.value);
                 setResult(null);
               }}
-              placeholder="E.G. NY26-0016"
+              placeholder="ለምሳሌ: R1-007"
               autoComplete="off"
-              className="min-h-12 w-full rounded-xl border border-gray-300 px-3 text-gray-900 uppercase outline-none placeholder:normal-case placeholder:text-gray-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+              className="min-h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] uppercase outline-none transition placeholder:normal-case placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
             />
           </label>
 
@@ -439,9 +440,9 @@ export default function Home() {
             <button
               type="submit"
               disabled={checkingTicket || !selectedLottery}
-              className="min-h-12 w-full rounded-xl bg-emerald-600 px-7 py-3 font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
+              className="min-h-12 w-full rounded-2xl bg-[#0B6B46] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#064E3B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46] disabled:cursor-not-allowed disabled:opacity-50 md:w-auto"
             >
-              {checkingTicket ? "Checking..." : "Check"}
+              {checkingTicket ? "በመፈተሽ ላይ..." : "አረጋግጥ (Check)"}
             </button>
           </div>
         </form>
@@ -451,41 +452,41 @@ export default function Home() {
           result?.kind === "pending") && (
           <div
             role="status"
-            className={`mt-5 flex items-center gap-3 rounded-xl border p-4 ${
+            className={`mt-5 flex items-center gap-3 rounded-2xl border p-4 ${
               result.kind === "pending"
-                ? "border-amber-200 bg-amber-50 text-amber-900"
-                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                ? "border-[#FACC15]/60 bg-[#FEF9C3]/60 text-[#713F12]"
+                : "border-[#0B6B46]/25 bg-[#D1FAE5]/45 text-[#064E3B]"
             }`}
           >
             <span
-              className={`flex size-9 items-center justify-center rounded-full ${
-                result.kind === "pending"
-                  ? "bg-amber-100"
-                  : "bg-emerald-100"
+              className={`flex size-10 shrink-0 items-center justify-center rounded-full ${
+                result.kind === "pending" ? "bg-[#FACC15]/30" : "bg-[#064E3B]"
               }`}
             >
               <TrophyIcon
                 className={`size-5 ${
                   result.kind === "winner"
-                    ? "text-amber-500"
+                    ? "text-[#FACC15]"
                     : result.kind === "pending"
-                      ? "text-amber-700"
-                      : "text-emerald-700"
+                      ? "text-[#92400E]"
+                      : "text-[#A7F3D0]"
                 }`}
               />
             </span>
             <div>
-              <p className="font-semibold">
+              <p className="font-bold">
                 {result.kind === "pending"
-                  ? "Pending Verification"
-                  : result.kind}
+                  ? "በማረጋገጥ ላይ (Pending Verification)"
+                  : result.kind === "winner"
+                    ? "አሸናፊ ቲኬት! (Winner)"
+                    : "ትክክለኛ ቲኬት (Valid)"}
               </p>
               <p className="text-sm">
                 Ticket {result.status} · Order {result.orderStatus}
               </p>
               {result.kind === "pending" && (
                 <p className="mt-1 text-sm">
-                  Your payment is awaiting verification.
+                  ክፍያዎ በአጭር ጊዜ ተረጋግጦ ቲኬትዎ አክቲቭ ይሆናል።
                 </p>
               )}
             </div>
@@ -495,16 +496,19 @@ export default function Home() {
         {result?.kind === "not-found" && (
           <div
             role="status"
-            className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-red-800"
+            className="mt-5 rounded-2xl border border-[#DC2626]/20 bg-red-50 p-4 text-[#DC2626]"
           >
-            <p className="font-semibold">Not Found</p>
+            <p className="font-bold">አልተገኘም (Not Found)</p>
             <p className="mt-1 text-sm">
-              Ticket number not found in this lottery.
+              ይህ የቲኬት ቁጥር በዚህ ዕጣ ውስጥ አልተገኘም።
             </p>
           </div>
         )}
         {result?.kind === "error" && (
-          <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-700">
+          <p
+            role="alert"
+            className="mt-5 rounded-2xl border border-[#DC2626]/20 bg-red-50 p-4 text-sm text-[#DC2626]"
+          >
             {result.message}
           </p>
         )}

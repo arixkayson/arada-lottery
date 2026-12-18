@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Inter, Noto_Sans_Ethiopic } from "next/font/google";
 import "./globals.css";
 import SiteHeader from "@/components/site-header";
 import TrophyIcon from "@/components/trophy-icon";
 import { siteConfig } from "@/lib/site-config";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
+});
+
+const notoSansEthiopic = Noto_Sans_Ethiopic({
+  variable: "--font-noto-ethiopic",
+  subsets: ["ethiopic"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
 const geistMono = Geist_Mono({
@@ -23,21 +29,21 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      lang="am"
+      className={`${inter.variable} ${notoSansEthiopic.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col">
-        <div className="bg-gray-900 px-4 py-3 text-gray-100">
-          <div className="mx-auto grid max-w-6xl grid-cols-2 items-stretch gap-3">
+      <body className="flex min-h-full flex-col bg-[#EBF1EE] text-[#111827]">
+        <div className="bg-[#064E3B] px-4 py-2.5 text-white">
+          <div className="mx-auto grid max-w-5xl grid-cols-2 items-stretch gap-2.5">
             <a
               href={siteConfig.telegramUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-sky-500/10 px-1.5 py-1.5 text-xs font-semibold text-sky-100 transition hover:border-sky-300/60 hover:bg-sky-500/20"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#D1FAE5] transition hover:border-[#FACC15]/50 hover:bg-white/15 hover:text-white"
             >
               <svg
                 aria-hidden="true"
-                className="size-4"
+                className="size-4 shrink-0 text-[#FACC15]"
                 fill="currentColor"
                 viewBox="0 0 24 24"
               >
@@ -47,16 +53,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </a>
             <a
               href={`tel:${siteConfig.supportPhone}`}
-              className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl border border-emerald-500/40 bg-emerald-900/70 px-1.5 py-1.5 text-center transition-colors hover:bg-emerald-900"
+              className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-[#A7F3D0]/25 bg-[#084C3A] px-2.5 py-1.5 text-center transition-colors hover:border-[#FACC15]/50 hover:bg-[#0B6B46]"
               aria-label={`Call Support at ${siteConfig.supportPhone}`}
             >
-              <span className="text-[9px] font-medium leading-none text-emerald-100/70">
-                Have a Question?
+              <span className="text-[10px] font-medium leading-none text-[#A7F3D0]">
+                ጥያቄ አለዎት? / Support
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold leading-none text-emerald-100">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold leading-none text-white">
                 <svg
                   aria-hidden="true"
-                  className="size-4 shrink-0"
+                  className="size-3.5 shrink-0 text-[#FACC15]"
                   fill="none"
                   viewBox="0 0 24 24"
                 >
@@ -75,25 +81,38 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </div>
         <SiteHeader />
         <div className="flex flex-1 flex-col">{children}</div>
-        <footer className="bg-gray-900 text-gray-200">
-          <div className="mx-auto flex max-w-6xl flex-col items-center gap-3 px-5 py-8 text-center sm:px-6">
+        <footer className="bg-[#064E3B] text-[#D1FAE5]">
+          <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 px-5 py-8 text-center sm:px-6">
             <div className="flex items-center justify-center gap-3">
-              <span className="flex size-11 items-center justify-center rounded-xl bg-emerald-700">
-                <TrophyIcon className="size-6 text-amber-400" />
+              <span className="flex size-11 items-center justify-center rounded-xl bg-[#0B6B46] ring-1 ring-white/15">
+                <TrophyIcon className="size-6 text-[#FACC15]" />
               </span>
-              <span className="text-sm font-bold tracking-wide text-white">
-                አራዳ DIGITAL LOTTERY
-              </span>
+              <div className="text-left">
+                <span className="block text-base font-extrabold tracking-wide text-white">
+                  አራዳ
+                </span>
+                <span className="block text-[11px] font-semibold tracking-wider text-[#A7F3D0]">
+                  DIGITAL LOTTERY
+                </span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm">
               <a
-                className="hover:text-white"
+                className="font-medium text-white transition hover:text-[#FACC15]"
                 href={`tel:${siteConfig.supportPhone}`}
               >
                 {siteConfig.supportPhone}
               </a>
+              <a
+                className="font-medium text-[#A7F3D0] transition hover:text-[#FACC15]"
+                href={siteConfig.telegramUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Telegram
+              </a>
             </div>
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-[#A7F3D0]/80">
               © 2026 አራዳ Digital Lottery
             </p>
           </div>

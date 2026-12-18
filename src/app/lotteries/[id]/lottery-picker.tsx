@@ -2,8 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import TicketStubDivider from "@/components/ticket-stub-divider";
 import TrophyIcon from "@/components/trophy-icon";
 import CheckoutModal from "@/components/checkout-modal";
+import {
+  daysUntilDrawAmharic,
+  formatDrawDate,
+  formatPrizeDisplay,
+} from "@/lib/lottery-display";
 import { supabase } from "../../../../lib/supabase";
 import type { LotteryRow } from "../../../../lib/database.types";
 
@@ -87,7 +93,7 @@ function SearchIcon() {
   return (
     <svg
       aria-hidden="true"
-      className="size-5 text-gray-400"
+      className="size-5 text-[#6B7280]"
       fill="none"
       viewBox="0 0 24 24"
     >
@@ -103,25 +109,6 @@ function SearchIcon() {
         stroke="currentColor"
         strokeLinecap="round"
         strokeWidth="1.8"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-4"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <path
-        d="m5 12 4 4L19 6"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2.2"
       />
     </svg>
   );
@@ -193,7 +180,9 @@ export default function LotteryPicker({
         return;
       }
       if (!["active", "open"].includes(lotteryData.status.toLowerCase())) {
-        setLoadError("This lottery is closed and cannot accept ticket purchases.");
+        setLoadError(
+          "This lottery is closed and cannot accept ticket purchases.",
+        );
         setLoading(false);
         return;
       }
@@ -231,6 +220,12 @@ export default function LotteryPicker({
         (_, index) => index + 1,
       )
     : [];
+  const availableTicketCount = ticketNumbers.filter(
+    (number) =>
+      !soldTicketNumbers.has(
+        formatTicketNumber(number, lottery?.prefix ?? ""),
+      ),
+  ).length;
 
   const matchingTickets = ticketNumbers.filter((number) => {
     const isSold = lottery
@@ -264,9 +259,9 @@ export default function LotteryPicker({
 
   if (loading) {
     return (
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-        <p className="rounded-2xl bg-white p-6 text-center text-sm text-gray-500 shadow-sm">
-          Loading lottery...
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+        <p className="rounded-3xl bg-white p-8 text-center text-sm font-medium text-[#6B7280] shadow-sm ring-1 ring-[#064E3B]/10">
+          ዕጣው በመጫን ላይ ነው... (Loading lottery...)
         </p>
       </main>
     );
@@ -274,8 +269,11 @@ export default function LotteryPicker({
 
   if (!lottery || loadError) {
     return (
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-        <p role="alert" className="rounded-2xl bg-white p-6 text-center text-sm text-red-700 shadow-sm">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
+        <p
+          role="alert"
+          className="rounded-3xl border border-[#DC2626]/20 bg-white p-8 text-center text-sm font-semibold text-[#DC2626] shadow-sm"
+        >
           {loadError || "Lottery not found."}
         </p>
       </main>
@@ -285,95 +283,98 @@ export default function LotteryPicker({
   return (
     <>
       <main
-        className={`mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-6 ${
+        className={`mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6 sm:py-7 ${
           selectedNumbers.length > 0 ? "pb-32" : ""
         }`}
       >
-        <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-gray-200 sm:p-4">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Link
-              href="/"
-              aria-label="Back to home"
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition hover:border-teal-300 hover:text-teal-700"
-            >
-              <ArrowLeftIcon className="size-4" />
-            </Link>
-            <div className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="size-2 rounded-full bg-emerald-500"
-              />
-              <h1 className="whitespace-nowrap text-sm font-semibold text-gray-900 sm:text-base">
+        <section className="mb-4 rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/15 sm:p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Link
+                href="/"
+                aria-label="Back to home"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white transition hover:bg-white hover:text-[#064E3B]"
+              >
+                <ArrowLeftIcon className="size-4" />
+              </Link>
+              <h1 className="truncate text-base font-extrabold text-white sm:text-lg">
                 {lottery.title}
               </h1>
-              <span className="whitespace-nowrap rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700">
-                {lottery.ticket_price.toLocaleString()} ETB
-              </span>
+            </div>
+            <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-3 py-1 text-xs font-bold text-white">
+              {daysUntilDrawAmharic(lottery.draw_date)}
+            </span>
+          </div>
+
+          <div className="mt-5 text-center">
+            <p className="text-xs font-semibold tracking-wider text-[#A7F3D0]">
+              ዋናው ሽልማት
+            </p>
+            <p className="mt-1 text-3xl font-extrabold tracking-tight text-[#FACC15] sm:text-4xl">
+              {formatPrizeDisplay(lottery.prize_title)}
+            </p>
+          </div>
+
+          <TicketStubDivider variant="hero" />
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-xs font-medium text-[#A7F3D0]">ቲኬት</p>
+              <p className="mt-1 text-base font-extrabold text-white sm:text-lg">
+                {lottery.ticket_price.toLocaleString()} ብር
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-medium text-[#A7F3D0]">
+                ዕጣ የሚወጣው
+              </p>
+              <p className="mt-1 text-sm font-bold text-white sm:text-base">
+                {formatDrawDate(lottery.draw_date)}
+              </p>
             </div>
           </div>
 
-          <div
-            aria-label="Lottery view"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gray-100 p-1"
-            role="group"
-          >
-            <button
-              type="button"
-              aria-pressed={mode === "prizes"}
-              onClick={() => setMode("prizes")}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition sm:text-sm ${
-                mode === "prizes"
-                  ? "bg-gray-900 text-white shadow-sm"
-                  : "border border-gray-200 bg-white text-gray-700 hover:bg-amber-50"
-              }`}
-            >
-              <TrophyIcon className="size-4 text-amber-500" />
-              Prizes
-            </button>
-            <button
-              type="button"
-              aria-pressed={mode === "numbers"}
-              onClick={() => setMode("numbers")}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition sm:text-sm ${
-                mode === "numbers"
-                  ? "bg-gray-900 text-white shadow-sm"
-                  : "border border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-              }`}
-            >
-              <GridIcon className="size-4" />
-              Numbers
-            </button>
-          </div>
+          <p className="mt-3 text-center text-xs font-medium text-[#D1FAE5]">
+            {availableTicketCount} ከ {ticketNumbers.length} ቁጥሮች ክፍት ናቸው
+          </p>
         </section>
 
         {mode === "numbers" ? (
           <section
             aria-labelledby="number-picker-heading"
-            className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5"
+            className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6"
           >
-            <div className="mb-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2
                 id="number-picker-heading"
-                className="text-lg font-semibold text-gray-900"
+                className="text-lg font-extrabold text-[#111827] sm:text-xl"
               >
-                Choose your numbers
+                ቁጥር ይምረጡ (Choose your numbers)
               </h2>
-              <p className="mt-1 text-sm text-gray-500">
-                Select the tickets you want to play.
-              </p>
+              <button
+                type="button"
+                onClick={() => setMode("prizes")}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
+              >
+                <TrophyIcon className="size-4" />
+                ሽልማቶች
+              </button>
             </div>
+            <p className="mb-4 text-sm text-[#6B7280]">
+              መጫወት የሚፈልጉትን ቲኬት ቁጥሮች ይምረጡ።
+            </p>
 
             <label className="relative block">
               <span className="sr-only">Search ticket numbers</span>
-              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
                 <SearchIcon />
               </span>
               <input
                 type="search"
                 value={search}
                 onChange={(event) => changeSearch(event.target.value)}
-                placeholder="Search number (e.g. 777)"
-                className="h-11 w-full rounded-xl border border-gray-200 bg-gray-50 pl-10 pr-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
+                placeholder="ቁጥር ይፈልጉ (ለምሳሌ: 007)"
+                className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-11 pr-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
               />
             </label>
 
@@ -384,9 +385,9 @@ export default function LotteryPicker({
             >
               {(
                 [
-                  ["available", "Available", "bg-emerald-500"],
-                  ["selected", "Selected", "bg-teal-500"],
-                  ["all", "All", null],
+                  ["available", "ክፍት (Available)", "bg-[#0B6B46]"],
+                  ["selected", "የተመረጡ (Selected)", "bg-[#FACC15]"],
+                  ["all", "ሁሉም (All)", null],
                 ] as const
               ).map(([value, label, dotClass]) => (
                 <button
@@ -394,10 +395,10 @@ export default function LotteryPicker({
                   type="button"
                   aria-pressed={filter === value}
                   onClick={() => changeFilter(value)}
-                  className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition ${
+                  className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition sm:text-sm ${
                     filter === value
-                      ? "border-teal-600 bg-teal-50 text-teal-800"
-                      : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                      ? "border-[#0B6B46] bg-[#064E3B] text-white"
+                      : "border-[#064E3B]/15 bg-[#F4F7F5] text-[#111827] hover:border-[#0B6B46]/40"
                   }`}
                 >
                   {dotClass && (
@@ -412,127 +413,122 @@ export default function LotteryPicker({
             </div>
 
             {matchingTickets.length > 0 ? (
-              <div className="max-h-[420px] overflow-y-auto pr-1">
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              <div className="max-h-[440px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-5 gap-2 sm:grid-cols-10 sm:gap-2.5">
                   {matchingTickets.map((number) => {
-                  const ticketNumber = formatTicketNumber(
-                    number,
-                    lottery.prefix,
-                  );
-                  const isSold = soldTicketNumbers.has(ticketNumber);
-                  const isSelected = selectedNumbers.includes(number);
+                    const ticketNumber = formatTicketNumber(
+                      number,
+                      lottery.prefix,
+                    );
+                    const isSold = soldTicketNumbers.has(ticketNumber);
+                    const isSelected = selectedNumbers.includes(number);
 
-                  return (
-                    <button
-                      key={number}
-                      type="button"
-                      disabled={isSold}
-                      aria-pressed={isSelected}
-                      aria-label={`${ticketNumber}${
-                        isSold ? ", sold" : isSelected ? ", selected" : ""
-                      }`}
-                      onClick={() => toggleTicket(number)}
-                      className={`flex min-h-11 items-center justify-between gap-1 rounded-xl border px-2.5 text-xs transition sm:px-3 sm:text-sm ${
-                        isSold
-                          ? "cursor-not-allowed border-slate-200/60 bg-slate-100/80 text-slate-400"
-                          : isSelected
-                            ? "border-teal-600 bg-gradient-to-r from-teal-600 to-emerald-600 font-bold text-white shadow-md ring-2 ring-amber-400/50"
-                            : "border-teal-200/80 bg-gradient-to-b from-white to-teal-50/70 font-bold text-slate-800 hover:border-teal-500 hover:shadow-sm"
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        {!isSold && !isSelected && (
-                          <span
-                            aria-hidden="true"
-                            className="size-1.5 shrink-0 rounded-full bg-emerald-500"
-                          />
-                        )}
+                    return (
+                      <button
+                        key={number}
+                        type="button"
+                        disabled={isSold}
+                        aria-pressed={isSelected}
+                        aria-label={`${ticketNumber}${
+                          isSold ? ", sold" : isSelected ? ", selected" : ""
+                        }`}
+                        onClick={() => toggleTicket(number)}
+                        className={`flex aspect-square min-h-0 items-center justify-center rounded-full border text-xs transition sm:text-sm ${
+                          isSold
+                            ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400"
+                            : isSelected
+                              ? "border-[#FACC15] bg-[#FACC15] font-extrabold text-[#064E3B] shadow-sm ring-2 ring-[#064E3B]/20"
+                              : "border-[#064E3B]/15 bg-[#F7FAF8] font-bold text-[#111827] hover:border-[#0B6B46] hover:bg-[#D1FAE5]/30"
+                        }`}
+                      >
                         <span
                           className={`truncate font-mono ${
                             isSold ? "line-through" : ""
                           }`}
                         >
-                          {ticketNumber}
+                          {String(number).padStart(2, "0")}
                         </span>
-                      </span>
-                      {isSelected && <CheckIcon />}
-                      {isSold && (
-                        <span className="text-[9px] font-semibold uppercase tracking-wide text-rose-400">
-                          Sold
-                        </span>
-                      )}
-                    </button>
-                  );
+                      </button>
+                    );
                   })}
                 </div>
               </div>
             ) : (
-              <p className="rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
-                No tickets found.
+              <p className="rounded-2xl bg-[#F4F7F5] px-4 py-8 text-center text-sm font-medium text-[#6B7280]">
+                ምንም ቲኬት አልተገኘም። (No tickets found.)
               </p>
             )}
           </section>
         ) : (
           <section
             aria-labelledby="prizes-heading"
-            className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5"
+            className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6"
           >
             <div className="mb-5 flex items-center justify-between gap-3">
               <h2
                 id="prizes-heading"
-                className="text-lg font-semibold text-gray-900"
+                className="text-lg font-extrabold text-[#111827]"
               >
-                Prizes
+                ሽልማቶች (Prizes)
               </h2>
               <button
                 type="button"
                 onClick={() => setMode("numbers")}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 transition hover:border-teal-300 hover:text-teal-700 sm:text-sm"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 py-2 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
               >
-                <ArrowLeftIcon className="size-4" />
-                Pick Numbers
+                <GridIcon className="size-4" />
+                ቁጥር ምረጥ
               </button>
             </div>
 
             <table className="w-full table-auto text-left text-xs sm:text-sm">
               <thead>
-                <tr className="border-b border-gray-200 text-gray-500">
-                  <th scope="col" className="px-2 py-3 font-medium sm:px-3">
-                    Rank
+                <tr className="border-b border-[#064E3B]/10 text-[#6B7280]">
+                  <th scope="col" className="px-2 py-3 font-semibold sm:px-3">
+                    ደረጃ
                   </th>
-                  <th scope="col" className="px-2 py-3 font-medium sm:px-3">
-                    Prize
+                  <th scope="col" className="px-2 py-3 font-semibold sm:px-3">
+                    ሽልማት
                   </th>
-                  <th scope="col" className="px-2 py-3 font-medium sm:px-3">
-                    Amount
+                  <th scope="col" className="px-2 py-3 font-semibold sm:px-3">
+                    መጠን
                   </th>
-                  <th scope="col" className="px-2 py-3 text-right font-medium sm:px-3">
-                    Winners
+                  <th
+                    scope="col"
+                    className="px-2 py-3 text-right font-semibold sm:px-3"
+                  >
+                    አሸናፊዎች
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 <tr>
-                  <td className="px-2 py-4 font-medium text-gray-900 sm:px-3">
+                  <td className="px-2 py-4 font-bold text-[#064E3B] sm:px-3">
                     #1
                   </td>
-                  <td className="px-2 py-4 text-gray-700 sm:px-3">1ኛ እጣ</td>
-                  <td className="whitespace-nowrap px-2 py-4 font-semibold text-gray-900 sm:px-3">
-                    30,000 ETB
+                  <td className="px-2 py-4 font-semibold text-[#111827] sm:px-3">
+                    1ኛ እጣ
                   </td>
-                  <td className="px-2 py-4 text-right text-gray-700 sm:px-3">
+                  <td className="whitespace-nowrap px-2 py-4 font-extrabold text-[#0B6B46] sm:px-3">
+                    {lottery.prize_title ?? "30,000 ETB"}
+                  </td>
+                  <td className="px-2 py-4 text-right font-semibold text-[#111827] sm:px-3">
                     1
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-2 py-4 font-medium text-gray-900 sm:px-3">
+                  <td className="px-2 py-4 font-bold text-[#064E3B] sm:px-3">
                     #2
                   </td>
-                  <td className="px-2 py-4 text-gray-700 sm:px-3">2ኛ እጣ</td>
-                  <td className="whitespace-nowrap px-2 py-4 font-semibold text-gray-900 sm:px-3">
-                    5,000 ETB
+                  <td className="px-2 py-4 font-semibold text-[#111827] sm:px-3">
+                    2ኛ እጣ
                   </td>
-                  <td className="px-2 py-4 text-right text-gray-700 sm:px-3">
+                  <td className="whitespace-nowrap px-2 py-4 font-extrabold text-[#0B6B46] sm:px-3">
+                    {lottery.second_prize
+                      ? `${lottery.second_prize.toLocaleString()} ብር`
+                      : "5,000 ETB"}
+                  </td>
+                  <td className="px-2 py-4 text-right font-semibold text-[#111827] sm:px-3">
                     1
                   </td>
                 </tr>
@@ -543,8 +539,8 @@ export default function LotteryPicker({
       </main>
 
       {selectedNumbers.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur">
-          <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-6">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#064E3B] text-white shadow-[0_-8px_24px_rgba(6,78,59,0.22)]">
+          <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-6">
             <div className="relative min-w-0 flex-1">
               <div className="flex items-center gap-3">
                 <button
@@ -554,27 +550,27 @@ export default function LotteryPicker({
                     selectedNumbers.length === 1 ? "" : "s"
                   }`}
                   onClick={() => setSelectionExpanded((expanded) => !expanded)}
-                  className="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-gray-700"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-[#D1FAE5] sm:text-sm"
                 >
-                  {selectedNumbers.length} ticket
-                  {selectedNumbers.length === 1 ? "" : "s"}
+                  {selectedNumbers.length}{" "}
+                  {selectedNumbers.length === 1 ? "ቲኬት" : "ቲኬቶች"}
                   <ChevronIcon expanded={selectionExpanded} />
                 </button>
-                <p className="truncate text-base font-bold text-gray-900">
-                  {(selectedNumbers.length * ticketPrice).toLocaleString()} ETB
+                <p className="truncate text-lg font-extrabold text-[#FACC15]">
+                  {(selectedNumbers.length * ticketPrice).toLocaleString()} ብር
                 </p>
               </div>
 
               {selectionExpanded && (
-                <div className="absolute bottom-full left-0 mb-3 max-h-48 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 shadow-lg">
-                  <p className="mb-2 text-xs font-semibold text-gray-500">
-                    Selected tickets
+                <div className="absolute bottom-full left-0 mb-3 max-h-48 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-[#064E3B]/15 bg-white p-3.5 text-[#111827] shadow-xl">
+                  <p className="mb-2 text-xs font-bold text-[#6B7280]">
+                    የተመረጡ ቁጥሮች
                   </p>
                   <ul className="flex flex-wrap gap-1.5">
                     {selectedNumbers.map((number) => (
                       <li
                         key={number}
-                        className="rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-800"
+                        className="rounded-full bg-[#FACC15] px-2.5 py-1 font-mono text-xs font-extrabold text-[#064E3B]"
                       >
                         {formatTicketNumber(number, lottery.prefix)}
                       </li>
@@ -587,9 +583,9 @@ export default function LotteryPicker({
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700 sm:px-6"
+              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-2.5 text-sm font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] sm:px-7"
             >
-              Pay Now <span aria-hidden="true">-&gt;</span>
+              ክፍያ ፈጽም (Pay Now) <span aria-hidden="true">→</span>
             </button>
           </div>
         </div>
@@ -602,6 +598,8 @@ export default function LotteryPicker({
           )}
           totalAmount={selectedNumbers.length * ticketPrice}
           lotteryId={lottery.id}
+          lotteryTitle={lottery.title}
+          drawDate={lottery.draw_date}
           onClose={() => setCheckoutOpen(false)}
         />
       )}

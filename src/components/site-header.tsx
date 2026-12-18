@@ -6,10 +6,31 @@ import TrophyIcon from "@/components/trophy-icon";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "../../lib/supabase";
 
-const navigationLinks = [
-  { label: "Home", href: "/" },
-  { label: "My Tickets", href: "/my-tickets" },
-];
+function TicketIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M4 8.5A2.5 2.5 0 0 1 6.5 6h11A2.5 2.5 0 0 1 20 8.5v1.8a1.7 1.7 0 0 0 0 3.4v1.8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 15.5v-1.8a1.7 1.7 0 0 0 0-3.4V8.5Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M9.5 6v12"
+        stroke="currentColor"
+        strokeDasharray="2 2.5"
+        strokeLinecap="round"
+        strokeWidth="1.6"
+      />
+    </svg>
+  );
+}
 
 export default function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -59,102 +80,114 @@ export default function SiteHeader() {
   const userContact = userPhone;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-gray-200 bg-white">
+    <header className="sticky top-0 z-30 border-b border-[#064E3B]/10 bg-[#EBF1EE]/95 backdrop-blur">
       <nav
         aria-label="Main navigation"
-        className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6"
+        className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6"
       >
-        <Link href="/" className="flex items-center gap-3">
-          <span className="flex size-11 items-center justify-center rounded-xl bg-emerald-700">
-            <TrophyIcon className="size-6 text-amber-400" />
+        <Link href="/" className="flex items-center gap-2.5">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-[#064E3B] shadow-sm">
+            <TrophyIcon className="size-5 text-[#FACC15]" />
           </span>
-          <span className="text-xl font-bold tracking-tight text-gray-900">
-            አራዳ
+          <span className="flex flex-col leading-tight">
+            <span className="text-xl font-extrabold tracking-tight text-[#064E3B]">
+              አራዳ
+            </span>
+            <span className="text-[10px] font-semibold tracking-wider text-[#0B6B46]">
+              ዲጂታል ሎተሪ
+            </span>
           </span>
         </Link>
 
-        <div className="hidden items-center gap-7 md:flex">
-          {navigationLinks.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href}
-              className="text-sm font-medium text-gray-600 transition hover:text-emerald-700"
-            >
-              {item.label}
-            </Link>
-          ))}
-          {user ? (
-            <div className="flex items-center gap-3">
-              <div className="max-w-44 text-right">
-                <p className="truncate text-sm font-semibold text-gray-800">
-                  {userName}
-                </p>
-                {userContact && (
-                  <p className="truncate text-xs text-gray-500">{userContact}</p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:border-emerald-300 hover:text-emerald-700"
-              >
-                Logout
-              </button>
-            </div>
-          ) : (
-            <Link
-              href="/auth/login"
-              className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
-            >
-              Sign In
-            </Link>
-          )}
-        </div>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <span className="hidden text-xs font-medium text-[#6B7280] sm:inline">
+            በ Telebirr ወይም በባንክ
+          </span>
 
-        <button
-          type="button"
-          aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-          aria-expanded={menuOpen}
-          aria-controls="mobile-navigation"
-          onClick={() => setMenuOpen((open) => !open)}
-          className="flex size-11 items-center justify-center rounded-lg border border-gray-200 text-gray-700 transition hover:bg-gray-50 md:hidden"
-        >
-          {menuOpen ? (
-            <svg
-              aria-hidden="true"
-              className="size-5"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="m6 6 12 12M18 6 6 18"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="2"
-              />
-            </svg>
-          ) : (
-            <svg
-              aria-hidden="true"
-              className="size-5"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="M4 7h16M4 12h16M4 17h16"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="2"
-              />
-            </svg>
-          )}
-        </button>
+          <Link
+            href="/my-tickets"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-3.5 py-2 text-xs font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:text-sm"
+          >
+            <TicketIcon className="size-4 text-[#0B6B46] group-hover:text-white" />
+            <span>የእኔ ቲኬቶች</span>
+          </Link>
+
+          <div className="hidden items-center gap-2.5 md:flex">
+            {user ? (
+              <div className="flex items-center gap-2.5">
+                <div className="max-w-40 text-right">
+                  <p className="truncate text-xs font-bold text-[#111827]">
+                    {userName}
+                  </p>
+                  {userContact && (
+                    <p className="truncate text-[11px] text-[#6B7280]">
+                      {userContact}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="min-h-10 rounded-full border border-[#064E3B]/15 bg-white px-4 py-2 text-xs font-semibold text-[#111827] transition hover:border-[#0B6B46] hover:text-[#064E3B]"
+                >
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/auth/login"
+                className="inline-flex min-h-10 items-center rounded-full bg-[#0B6B46] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#064E3B] sm:text-sm"
+              >
+                Sign In
+              </Link>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-navigation"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="flex size-10 items-center justify-center rounded-full border border-[#064E3B]/15 bg-white text-[#064E3B] transition hover:bg-[#064E3B]/5 md:hidden"
+          >
+            {menuOpen ? (
+              <svg
+                aria-hidden="true"
+                className="size-5"
+                fill="none"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  d="m6 6 12 12M18 6 6 18"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeWidth="2"
+                />
+              </svg>
+            ) : (
+              <svg
+                aria-hidden="true"
+                className="size-5"
+                fill="none"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  d="M4 7h16M4 12h16M4 17h16"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeWidth="2"
+                />
+              </svg>
+            )}
+          </button>
+        </div>
       </nav>
 
       {authError && (
         <p
           role="alert"
-          className="mx-auto max-w-6xl px-4 pb-3 text-sm text-red-700 sm:px-6"
+          className="mx-auto max-w-5xl px-4 pb-3 text-sm text-[#DC2626] sm:px-6"
         >
           {authError}
         </p>
@@ -163,33 +196,40 @@ export default function SiteHeader() {
       <div
         id="mobile-navigation"
         hidden={!menuOpen}
-        className="border-t border-gray-100 bg-white px-4 py-4 shadow-lg md:hidden"
+        className="border-t border-[#064E3B]/10 bg-white px-4 py-4 shadow-lg md:hidden"
       >
-        <div className="mx-auto flex max-w-6xl flex-col gap-1">
-          {navigationLinks.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href}
-              onClick={() => setMenuOpen(false)}
-              className="rounded-lg px-3 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 hover:text-emerald-700"
-            >
-              {item.label}
-            </Link>
-          ))}
+        <div className="mx-auto flex max-w-5xl flex-col gap-1.5">
+          <p className="px-3 pb-1 text-xs font-medium text-[#6B7280]">
+            በ Telebirr ወይም በባንክ
+          </p>
+          <Link
+            href="/"
+            onClick={() => setMenuOpen(false)}
+            className="rounded-xl px-3 py-2.5 text-sm font-semibold text-[#111827] transition hover:bg-[#EBF1EE] hover:text-[#064E3B]"
+          >
+            Home / መነሻ
+          </Link>
+          <Link
+            href="/my-tickets"
+            onClick={() => setMenuOpen(false)}
+            className="rounded-xl px-3 py-2.5 text-sm font-semibold text-[#111827] transition hover:bg-[#EBF1EE] hover:text-[#064E3B]"
+          >
+            የእኔ ቲኬቶች (My Tickets)
+          </Link>
           {user ? (
-            <div className="mt-2 rounded-xl bg-gray-50 p-3">
-              <p className="truncate text-sm font-semibold text-gray-900">
+            <div className="mt-2 rounded-2xl bg-[#EBF1EE] p-3">
+              <p className="truncate text-sm font-bold text-[#111827]">
                 {userName}
               </p>
               {userContact && (
-                <p className="mt-0.5 truncate text-xs text-gray-500">
+                <p className="mt-0.5 truncate text-xs text-[#6B7280]">
                   {userContact}
                 </p>
               )}
               <button
                 type="button"
                 onClick={() => void signOut()}
-                className="mt-3 min-h-10 w-full rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 transition hover:border-emerald-300 hover:text-emerald-700"
+                className="mt-3 min-h-10 w-full rounded-xl border border-[#064E3B]/15 bg-white px-4 text-sm font-semibold text-[#111827] transition hover:border-[#0B6B46] hover:text-[#064E3B]"
               >
                 Logout
               </button>
@@ -198,7 +238,7 @@ export default function SiteHeader() {
             <Link
               href="/auth/login"
               onClick={() => setMenuOpen(false)}
-              className="mt-2 rounded-lg bg-emerald-600 px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-emerald-700"
+              className="mt-2 rounded-xl bg-[#0B6B46] px-4 py-3 text-center text-sm font-bold text-white transition hover:bg-[#064E3B]"
             >
               Sign In
             </Link>

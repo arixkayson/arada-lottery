@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -26,33 +27,38 @@ type CheckoutModalProps = {
   selectedTickets: string[];
   totalAmount: number;
   lotteryId: DatabaseId;
+  lotteryTitle?: string;
+  drawDate?: string;
   onClose: () => void;
 };
 
 const paymentMethods: Record<
   PaymentMethod,
   {
-    label: string;
+    title: string;
+    subtitle: string;
     logo: string;
-    destinationLabel: string;
+    accountName: string;
     destination: string;
   }
 > = {
   telebirr: {
-    label: "Telebirr",
+    title: "ቴሌብር (Telebirr)",
+    subtitle: "Account: Legesse Dessalegn",
     logo: "/logos/Telebirr.png",
-    destinationLabel: "Phone / Merchant Number",
+    accountName: "Legesse Dessalegn",
     destination: siteConfig.telebirrAccountInfo,
   },
   cbe: {
-    label: "CBE",
+    title: "CBE (የኢትዮጵያ ንግድ ባንክ)",
+    subtitle: "Account: Legesse Dessalegn",
     logo: "/logos/cbe-logo.png",
-    destinationLabel: "Account Number",
+    accountName: "Legesse Dessalegn",
     destination: siteConfig.cbeAccountInfo,
   },
 };
 
-function CloseIcon() {
+function ArrowLeftIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -61,10 +67,94 @@ function CloseIcon() {
       viewBox="0 0 24 24"
     >
       <path
-        d="m6 6 12 12M18 6 6 18"
+        d="m15 18-6-6 6-6M9 12h12"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+function TicketIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M4 8.5A2.5 2.5 0 0 1 6.5 6h11A2.5 2.5 0 0 1 20 8.5v1.8a1.7 1.7 0 0 0 0 3.4v1.8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 15.5v-1.8a1.7 1.7 0 0 0 0-3.4V8.5Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M9.5 6v12"
+        stroke="currentColor"
+        strokeDasharray="2 2.5"
+        strokeLinecap="round"
+        strokeWidth="1.6"
+      />
+    </svg>
+  );
+}
+
+function UserIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-5 text-[#6B7280]"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="8" r="3.5" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M5 19.5a7 7 0 0 1 14 0"
         stroke="currentColor"
         strokeLinecap="round"
         strokeWidth="1.8"
+      />
+    </svg>
+  );
+}
+
+function PhoneIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-5 text-[#6B7280]"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M5 4h3l2 5-2 1.5a15 15 0 0 0 5.5 5.5L17 14l3 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-3.5 text-white"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="m5 12 4.2 4.2L19 6.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2.4"
       />
     </svg>
   );
@@ -74,7 +164,7 @@ function UploadIcon() {
   return (
     <svg
       aria-hidden="true"
-      className="size-5"
+      className="size-7 text-[#0B6B46]"
       fill="none"
       viewBox="0 0 24 24"
     >
@@ -87,6 +177,16 @@ function UploadIcon() {
       />
     </svg>
   );
+}
+
+function daysUntilDrawAmharic(drawDate?: string) {
+  if (!drawDate) return null;
+  const time = new Date(drawDate).getTime();
+  if (Number.isNaN(time)) return null;
+  const days = Math.ceil((time - Date.now()) / 86_400_000);
+  if (days > 0) return `${days} ቀን ቀረው`;
+  if (days === 0) return "ዛሬ ይወጣል";
+  return "ዕጣው ተዘግቷል";
 }
 
 async function prepareReceiptImage(file: File) {
@@ -170,12 +270,14 @@ export default function CheckoutModal({
   selectedTickets,
   totalAmount,
   lotteryId,
+  lotteryTitle,
+  drawDate,
   onClose,
 }: CheckoutModalProps) {
   const router = useRouter();
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("telebirr");
-  const [copied, setCopied] = useState(false);
+  const [copiedMethod, setCopiedMethod] = useState<PaymentMethod | null>(null);
   const [copyError, setCopyError] = useState("");
   const [fullName, setFullName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -186,7 +288,7 @@ export default function CheckoutModal({
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
-  const activeMethod = paymentMethods[paymentMethod];
+  const urgencyBadge = daysUntilDrawAmharic(drawDate);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -228,13 +330,14 @@ export default function CheckoutModal({
     if (receiptInputRef.current) receiptInputRef.current.value = "";
   }
 
-  async function copyDestination() {
-    setCopied(false);
+  async function copyDestination(method: PaymentMethod) {
+    setCopiedMethod(null);
     setCopyError("");
+    setPaymentMethod(method);
 
     try {
-      await navigator.clipboard.writeText(activeMethod.destination);
-      setCopied(true);
+      await navigator.clipboard.writeText(paymentMethods[method].destination);
+      setCopiedMethod(method);
     } catch {
       setCopyError("Copy is unavailable. Please copy the number manually.");
     }
@@ -245,7 +348,9 @@ export default function CheckoutModal({
 
     if (submittingRef.current) return;
     if (!fullName.trim() || !phoneNumber.trim() || !reference.trim()) {
-      setOrderError("Enter your name, phone number, and transaction reference.");
+      setOrderError(
+        "እባክዎ ሙሉ ስም፣ ስልክ ቁጥር እና የግብይት መለያ ቁጥር (Transaction Reference) ያስገቡ።",
+      );
       return;
     }
 
@@ -419,280 +524,369 @@ export default function CheckoutModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 sm:items-center sm:p-4">
-      <section
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#EBF1EE]">
+      <div
         aria-labelledby="checkout-heading"
         aria-modal="true"
-        className="max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-gray-50 shadow-2xl sm:rounded-3xl"
         role="dialog"
+        className="flex min-h-full flex-col"
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-5 py-4 sm:px-6">
-          <div>
-            <h2
-              id="checkout-heading"
-              className="text-lg font-bold text-gray-900"
-            >
-              Secure Checkout
-            </h2>
-            <p className="mt-0.5 text-sm text-gray-500">
-              Choose a payment method and enter your receipt details.
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Close checkout"
-            onClick={onClose}
-            disabled={submitting}
-            className="flex size-9 shrink-0 items-center justify-center rounded-full text-gray-500 transition hover:bg-gray-100 hover:text-gray-900"
-          >
-            <CloseIcon />
-          </button>
-        </div>
-
-        <div className="space-y-5 p-4 sm:p-6">
-            <div className="rounded-2xl border border-gray-200 bg-white p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-medium text-gray-500">
-                    Selected tickets ({selectedTickets.length})
-                  </p>
-                  <div className="mt-2 flex max-h-16 flex-wrap gap-1.5 overflow-y-auto">
-                    {selectedTickets.map((ticket) => (
-                      <span
-                        key={ticket}
-                        className="rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-800"
-                      >
-                        {ticket}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <p className="text-xs font-medium text-gray-500">Total</p>
-                  <p className="mt-1 text-lg font-bold text-gray-900">
-                    {totalAmount.toLocaleString()} ETB
-                  </p>
-                </div>
+        <header className="sticky top-0 z-10 border-b border-[#064E3B]/10 bg-white/95 backdrop-blur">
+          <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                aria-label="Back to ticket selection"
+                onClick={onClose}
+                disabled={submitting}
+                className="flex size-10 shrink-0 items-center justify-center rounded-full border border-[#064E3B]/15 bg-[#EBF1EE]/70 text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white disabled:opacity-50"
+              >
+                <ArrowLeftIcon />
+              </button>
+              <div className="leading-tight">
+                <p className="text-lg font-extrabold tracking-tight text-[#064E3B]">
+                  አራዳ
+                </p>
+                <p className="text-[11px] font-semibold text-[#6B7280]">
+                  ዲጂታል ሎተሪ
+                </p>
               </div>
             </div>
 
-            <div>
-              <p className="mb-2.5 text-sm font-semibold text-gray-800">
-                Payment method
+            <Link
+              href="/my-tickets"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-[#EBF1EE]/70 px-3.5 py-2 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
+            >
+              <TicketIcon />
+              <span>የእኔ ቲኬቶች</span>
+            </Link>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-2xl flex-1 space-y-5 px-4 py-6 pb-12 sm:px-6">
+          <h1
+            id="checkout-heading"
+            className="text-2xl font-extrabold tracking-tight text-[#111827] sm:text-3xl"
+          >
+            ክፍያ እና ማረጋገጫ
+          </h1>
+
+          {/* Order Summary Hero Card */}
+          <section className="rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/15 sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-sm font-bold text-white ring-1 ring-white/15">
+                <span
+                  aria-hidden="true"
+                  className="size-2 rounded-full bg-[#FACC15]"
+                />
+                {lotteryTitle || `ዕጣ #${lotteryId}`}
+              </span>
+              {urgencyBadge && (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-3 py-1 text-xs font-bold text-white">
+                  {urgencyBadge}
+                </span>
+              )}
+            </div>
+
+            <div className="mt-5">
+              <p className="text-xs font-semibold text-[#A7F3D0]">
+                የተመረጡ ቁጥሮች:
               </p>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {selectedTickets.map((ticket) => (
+                  <span
+                    key={ticket}
+                    className="inline-flex h-10 min-w-10 items-center justify-center rounded-full bg-[#FACC15] px-3 font-mono text-sm font-extrabold text-[#064E3B] shadow-xs"
+                  >
+                    {ticket}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-end justify-between gap-3 border-t border-white/15 pt-4">
+              <div>
+                <p className="text-xs font-semibold text-[#A7F3D0]">
+                  ጠቅላላ ክፍያ:
+                </p>
+                <p className="mt-1 text-2xl font-extrabold text-[#FACC15] sm:text-3xl">
+                  {totalAmount.toLocaleString()} ብር
+                </p>
+              </div>
+              <p className="text-sm font-semibold text-[#D1FAE5]">
+                ({selectedTickets.length}{" "}
+                {selectedTickets.length === 1 ? "ቲኬት" : "ቲኬቶች"})
+              </p>
+            </div>
+          </section>
+
+          <form onSubmit={confirmPayment} className="space-y-5">
+            {/* Customer Info Card */}
+            <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
+              <h2 className="text-base font-extrabold text-[#111827] sm:text-lg">
+                የደንበኛ መረጃ
+              </h2>
+
+              <div className="mt-4 space-y-4">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                    ሙሉ ስም
+                  </span>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
+                      <UserIcon />
+                    </span>
+                    <input
+                      type="text"
+                      name="payer_full_name"
+                      autoComplete="off"
+                      placeholder="ለምሳሌ: አበበ ከበደ"
+                      value={fullName}
+                      onChange={(event) => setFullName(event.target.value)}
+                      disabled={submitting}
+                      required
+                      className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-11 pr-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+                    />
+                  </div>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                    ስልክ ቁጥር
+                  </span>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
+                      <PhoneIcon />
+                    </span>
+                    <input
+                      type="tel"
+                      name="payer_phone"
+                      autoComplete="off"
+                      placeholder="ለምሳሌ: 0911223344"
+                      value={phoneNumber}
+                      onChange={(event) => setPhoneNumber(event.target.value)}
+                      disabled={submitting}
+                      required
+                      className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-11 pr-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+                    />
+                  </div>
+                </label>
+              </div>
+            </section>
+
+            {/* Payment Method & Receipt Upload Card */}
+            <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
+              <h2 className="text-base font-extrabold text-[#111827] sm:text-lg">
+                የክፍያ አማራጭ
+              </h2>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {(Object.keys(paymentMethods) as PaymentMethod[]).map(
                   (method) => {
                     const option = paymentMethods[method];
                     const isActive = paymentMethod === method;
+                    const isCopied = copiedMethod === method;
 
                     return (
-                      <button
+                      <div
                         key={method}
-                        type="button"
-                        aria-pressed={isActive}
-                        disabled={submitting}
                         onClick={() => {
+                          if (submitting) return;
                           setPaymentMethod(method);
-                          setCopied(false);
                           setCopyError("");
                         }}
-                        className={`flex min-h-14 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={isActive}
+                        onKeyDown={(event) => {
+                          if (
+                            (event.key === "Enter" || event.key === " ") &&
+                            !submitting
+                          ) {
+                            event.preventDefault();
+                            setPaymentMethod(method);
+                            setCopyError("");
+                          }
+                        }}
+                        className={`relative flex cursor-pointer flex-col justify-between rounded-2xl border-2 p-4 transition ${
                           isActive
-                            ? "border-teal-500 bg-teal-50 text-teal-800 ring-2 ring-teal-100"
-                            : "border-gray-200 bg-white text-gray-700 hover:border-teal-300"
+                            ? "border-[#0B6B46] bg-[#D1FAE5]/25 shadow-xs"
+                            : "border-[#064E3B]/10 bg-[#F9FBFA] hover:border-[#0B6B46]/40"
                         }`}
                       >
-                        <Image
-                          src={option.logo}
-                          alt=""
-                          width={28}
-                          height={28}
-                          className="size-7 rounded-md object-contain"
-                        />
-                        {option.label}
-                      </button>
+                        {isActive && (
+                          <span
+                            aria-label="Selected"
+                            className="absolute top-3 right-3 flex size-6 items-center justify-center rounded-full bg-[#0B6B46] shadow-xs"
+                          >
+                            <CheckIcon />
+                          </span>
+                        )}
+
+                        <div className="flex items-center gap-3 pr-7">
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/5">
+                            <Image
+                              src={option.logo}
+                              alt={`${option.title} logo`}
+                              width={28}
+                              height={28}
+                              className="size-7 object-contain"
+                            />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-extrabold text-[#111827]">
+                              {option.title}
+                            </p>
+                            <p className="truncate text-[11px] font-medium text-[#6B7280]">
+                              {option.accountName}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#064E3B]/10 pt-3">
+                          <p className="font-mono text-sm font-bold tracking-wide text-[#064E3B]">
+                            {option.destination}
+                          </p>
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void copyDestination(method);
+                            }}
+                            className="shrink-0 rounded-xl border border-[#0B6B46]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#0B6B46] transition hover:bg-[#0B6B46] hover:text-white"
+                          >
+                            {isCopied ? "ተቀድቷል ✓" : "ኮፒ አድርግ"}
+                          </button>
+                        </div>
+                      </div>
                     );
                   },
                 )}
               </div>
-            </div>
 
-            <div className="rounded-2xl border border-teal-500 bg-white p-4 ring-2 ring-teal-100">
-              <div className="flex items-center gap-3">
-                <span className="flex size-11 items-center justify-center rounded-xl bg-gray-50">
-                  <Image
-                    src={activeMethod.logo}
-                    alt={`${activeMethod.label} logo`}
-                    width={28}
-                    height={28}
-                    className="size-7 rounded-md object-contain"
-                  />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">
-                    {activeMethod.label}
-                  </p>
-                  <p className="text-xs text-gray-500">Payment account</p>
-                </div>
-              </div>
-              <div className="mt-4 space-y-3">
-                <div>
-                  <p className="text-xs text-gray-500">Account Name</p>
-                  <p className="mt-0.5 text-sm font-semibold text-gray-900">
-                    Legesse Dessalegn
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-500">
-                    {activeMethod.destinationLabel}
-                  </p>
-                  <div className="mt-1 flex items-center justify-between gap-3">
-                    <p className="break-all font-mono text-base font-bold tracking-wide text-gray-900">
-                      {activeMethod.destination}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={copyDestination}
-                      className="min-h-9 shrink-0 rounded-lg border border-teal-200 px-3 text-xs font-semibold text-teal-700 transition hover:bg-teal-50"
-                    >
-                      {copied ? "Copied!" : "Copy"}
-                    </button>
-                  </div>
-                </div>
-              </div>
               {copyError && (
-                <p role="status" className="mt-2 text-xs text-red-600">
+                <p role="status" className="mt-2.5 text-xs font-medium text-[#DC2626]">
                   {copyError}
                 </p>
               )}
-            </div>
 
-            <form onSubmit={confirmPayment} className="space-y-3.5">
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Full Name
-                </span>
-                <input
-                  type="text"
-                  name="payer_full_name"
-                  autoComplete="off"
-                  value={fullName}
-                  onChange={(event) => setFullName(event.target.value)}
-                  disabled={submitting}
-                  required
-                  className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Phone Number
-                </span>
-                <input
-                  type="tel"
-                  name="payer_phone"
-                  autoComplete="off"
-                  value={phoneNumber}
-                  onChange={(event) => setPhoneNumber(event.target.value)}
-                  disabled={submitting}
-                  required
-                  className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Transaction Reference / Receipt ID
-                </span>
-                <input
-                  type="text"
-                  name="transaction_reference"
-                  value={reference}
-                  onChange={(event) => setReference(event.target.value)}
-                  disabled={submitting}
-                  required
-                  className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-                />
-              </label>
-              <div className="mt-2 rounded-2xl border border-dashed border-teal-300 bg-teal-50/70 p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-gray-800">
-                      Payment receipt <span className="font-normal text-gray-500">(optional)</span>
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-gray-600">
-                      JPG, PNG, WebP, HEIC, HEIF, and other image formats · up to 20 MB
-                    </p>
-                  </div>
+              <p className="mt-4 rounded-2xl bg-[#EBF1EE] px-4 py-3 text-xs leading-5 font-medium text-[#064E3B]">
+                ክፍያውን በቴሌብር ወይም በባንክ ከከፈሉ በኋላ ደረሰኙን (Screenshot) ከታች ያስገቡ።
+              </p>
+
+              <div className="mt-4">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                    የግብይት መለያ ቁጥር (Transaction Reference / Receipt ID)
+                  </span>
                   <input
-                    ref={receiptInputRef}
-                    type="file"
-                    accept="image/*,.heic,.heif,.heic-sequence,.heif-sequence"
-                    aria-label="Select an optional payment receipt image"
-                    className="sr-only"
+                    type="text"
+                    name="transaction_reference"
+                    placeholder="ለምሳሌ: FT26123... / 8A4B..."
+                    value={reference}
+                    onChange={(event) => setReference(event.target.value)}
                     disabled={submitting}
-                    onChange={(event) =>
-                      handleReceiptChange(
-                        event.currentTarget.files?.[0],
-                        event.currentTarget,
-                      )
-                    }
+                    required
+                    className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 font-mono text-sm font-medium text-[#111827] outline-none transition placeholder:font-sans placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
                   />
-                  {receiptFile ? (
-                    <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
-                      <p className="min-w-0 flex-1 truncate text-sm font-medium text-gray-700 sm:max-w-44">
+                </label>
+              </div>
+
+              <div className="mt-4">
+                <p className="mb-2 text-xs font-bold text-[#111827]">
+                  የክፍያ ደረሰኝ (Screenshot){" "}
+                  <span className="font-normal text-[#6B7280]">(Optional)</span>
+                </p>
+                <input
+                  ref={receiptInputRef}
+                  type="file"
+                  accept="image/*,.heic,.heif,.heic-sequence,.heif-sequence"
+                  aria-label="Select an optional payment receipt image"
+                  className="sr-only"
+                  disabled={submitting}
+                  onChange={(event) =>
+                    handleReceiptChange(
+                      event.currentTarget.files?.[0],
+                      event.currentTarget,
+                    )
+                  }
+                />
+
+                {receiptFile ? (
+                  <div className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-[#0B6B46]/40 bg-[#D1FAE5]/25 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#064E3B]">
                         {receiptFile.name}
-                        <span className="ml-1 text-xs font-normal text-gray-500">
-                          ({(receiptFile.size / (1024 * 1024)).toFixed(1)} MB)
-                        </span>
                       </p>
+                      <p className="mt-0.5 text-xs text-[#6B7280]">
+                        {(receiptFile.size / (1024 * 1024)).toFixed(1)} MB
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => receiptInputRef.current?.click()}
                         disabled={submitting}
-                        className="min-h-10 rounded-lg border border-teal-700 bg-white px-3 text-sm font-semibold text-teal-800 transition hover:bg-teal-100 active:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
+                        className="min-h-10 rounded-xl border border-[#0B6B46] bg-white px-3.5 text-xs font-bold text-[#0B6B46] transition hover:bg-[#0B6B46] hover:text-white disabled:opacity-50"
                       >
-                        Change
+                        ቀይር (Change)
                       </button>
                       <button
                         type="button"
                         onClick={removeReceipt}
                         disabled={submitting}
-                        className="min-h-10 rounded-lg px-2 text-sm font-semibold text-gray-600 transition hover:bg-white hover:text-gray-900 active:bg-gray-100 disabled:opacity-50"
+                        className="min-h-10 rounded-xl px-3 text-xs font-bold text-[#DC2626] transition hover:bg-red-50 disabled:opacity-50"
                       >
-                        Remove
+                        አጥፋ (Remove)
                       </button>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => receiptInputRef.current?.click()}
-                      disabled={submitting}
-                      className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border-2 border-teal-700 bg-white px-4 py-2.5 text-sm font-bold text-teal-800 shadow-sm transition hover:bg-teal-100 hover:shadow active:scale-[0.98] active:bg-teal-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-50"
-                    >
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => receiptInputRef.current?.click()}
+                    disabled={submitting}
+                    className="flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0B6B46]/30 bg-[#F7FAF8] px-4 py-6 text-center transition hover:border-[#0B6B46] hover:bg-[#D1FAE5]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46] disabled:opacity-50"
+                  >
+                    <span className="flex size-12 items-center justify-center rounded-full bg-[#D1FAE5]/60">
                       <UploadIcon />
-                      Upload Receipt
-                    </button>
-                  )}
-                </div>
+                    </span>
+                    <span className="mt-3 text-sm font-bold text-[#111827]">
+                      የክፍያ ደረሰኝ እዚህ ይጫኑ (Upload Screenshot)
+                    </span>
+                    <span className="mt-1 text-xs font-medium text-[#6B7280]">
+                      PNG, JPG እስከ 5MB
+                    </span>
+                  </button>
+                )}
               </div>
-              {uploadingReceipt && (
-                <p role="status" aria-live="polite" className="text-sm text-teal-700">
-                  Uploading...
-                </p>
-              )}
-              {orderError && (
-                <p
-                  role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"
-                >
-                  {orderError}
-                </p>
-              )}
+            </section>
+
+            {uploadingReceipt && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="text-center text-sm font-semibold text-[#0B6B46]"
+              >
+                ደረሰኙ እየተጫነ ነው... (Uploading...)
+              </p>
+            )}
+            {orderError && (
+              <p
+                role="alert"
+                className="rounded-2xl border border-[#DC2626]/25 bg-red-50 px-4 py-3 text-sm font-semibold text-[#DC2626]"
+              >
+                {orderError}
+              </p>
+            )}
+
+            <div className="space-y-3 pt-1">
               <button
                 type="submit"
                 disabled={submitting}
                 aria-live="polite"
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3.5 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#064E3B] disabled:cursor-wait disabled:opacity-60"
               >
                 {submitting && (
                   <svg
@@ -716,15 +910,22 @@ export default function CheckoutModal({
                     />
                   </svg>
                 )}
-                {uploadingReceipt
-                  ? "Uploading..."
-                  : submitting
-                    ? "Processing..."
-                    : "Complete Purchase"}
+                <span>
+                  {uploadingReceipt
+                    ? "በመጫን ላይ... (Uploading...)"
+                    : submitting
+                      ? "በማስኬድ ላይ... (Processing...)"
+                      : "ትዕዛዝ ላክ (ይዘዝ) →"}
+                </span>
               </button>
-            </form>
-        </div>
-      </section>
+
+              <p className="text-center text-xs leading-5 font-medium text-[#6B7280]">
+                ትዕዛዝዎ እንደተላከ በአጭር ጊዜ ተረጋግጦ ቲኬትዎ አክቲቭ ይሆናል።
+              </p>
+            </div>
+          </form>
+        </main>
+      </div>
     </div>
   );
 }

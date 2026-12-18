@@ -109,12 +109,20 @@ export async function POST(request: Request) {
     return jsonNoStore({
       orders: customerOrders.map((order) => {
         const lottery = lotteriesById.get(String(order.lottery_id));
+        const orderPhone = order.customer_phone ?? "";
+        const orderTickets = (ticketsByOrder.get(String(order.id)) ?? []).map(
+          (ticket) => ({
+            ...ticket,
+            customer_phone: ticket.customer_phone || orderPhone,
+          }),
+        );
         return {
           ...order,
+          customer_phone: orderPhone,
           lottery_title: lottery?.title ?? `Lottery ${order.lottery_id}`,
           lottery_status: lottery?.status ?? "unknown",
           draw_date: lottery?.draw_date ?? "",
-          tickets: ticketsByOrder.get(String(order.id)) ?? [],
+          tickets: orderTickets,
         };
       }),
     });

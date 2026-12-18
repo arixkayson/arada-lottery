@@ -78,101 +78,107 @@ export default function RegisterPage() {
 
   return (
     <main className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6 sm:py-14">
-      <section className="w-full max-w-md rounded-3xl bg-white p-6 shadow-sm ring-1 ring-gray-200 sm:p-8">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900">
-            Create Account
+      <section className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-lg shadow-[#064E3B]/10 ring-1 ring-[#064E3B]/10">
+        <div className="bg-[#064E3B] px-6 py-6 text-center text-white sm:px-8">
+          <p className="text-xs font-bold tracking-widest text-[#A7F3D0] uppercase">
+            አራዳ ዲጂታል ሎተሪ
+          </p>
+          <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-white">
+            ይመዝገቡ (Create Account)
           </h1>
-          <p className="mt-2 text-sm text-gray-500">
-            Join አራዳ Digital Lottery.
+          <p className="mt-1 text-sm text-[#D1FAE5]">
+            አራዳ ዲጂታል ሎተሪን ይቀላቀሉ።
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-7 space-y-4">
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-gray-700">
-              Full Name
-            </span>
-            <input
-              type="text"
-              name="full-name"
-              autoComplete="name"
-              required
-              className="h-12 w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-            />
-          </label>
+        <div className="p-6 sm:p-8">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                ሙሉ ስም (Full Name)
+              </span>
+              <input
+                type="text"
+                name="full-name"
+                autoComplete="name"
+                placeholder="ለምሳሌ: አበበ ከበደ"
+                required
+                className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+              />
+            </label>
 
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-gray-700">
-              Phone Number
-            </span>
-            <input
-              type="tel"
-              name="phone"
-              autoComplete="tel"
-              placeholder="0911 223 344 or +251 911 223 344"
-              required
-              className="h-12 w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-            />
-          </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                ስልክ ቁጥር (Phone Number)
+              </span>
+              <input
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                placeholder="0911 223 344 or +251 911 223 344"
+                required
+                className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+              />
+            </label>
 
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-gray-700">
-              Email{" "}
-              <span className="font-normal text-gray-400">(Optional)</span>
-            </span>
-            <input
-              type="text"
-              name="email"
-              autoComplete="email"
-              required={false}
-              placeholder="name@example.com"
-              className="h-12 w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-            />
-          </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                ኢሜይል (Email){" "}
+                <span className="font-normal text-[#6B7280]">(Optional)</span>
+              </span>
+              <input
+                type="text"
+                name="email"
+                autoComplete="email"
+                required={false}
+                placeholder="name@example.com"
+                className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+              />
+            </label>
 
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-gray-700">
-              Password
-            </span>
-            <input
-              type="password"
-              name="password"
-              autoComplete="new-password"
-              minLength={6}
-              placeholder="At least 6 characters"
-              required
-              className="h-12 w-full rounded-xl border border-gray-200 px-3 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
-            />
-          </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                የይለፍ ቃል (Password)
+              </span>
+              <input
+                type="password"
+                name="password"
+                autoComplete="new-password"
+                minLength={6}
+                placeholder="ቢያንስ 6 ፊደላት / At least 6 characters"
+                required
+                className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+              />
+            </label>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="min-h-12 w-full rounded-xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-teal-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-wait disabled:opacity-60"
-          >
-            {submitting ? "Creating Account..." : "Create Account"}
-          </button>
-          {notice && (
-            <p
-              role={noticeIsError ? "alert" : "status"}
-              className={`text-center text-sm ${noticeIsError ? "text-red-700" : "text-emerald-700"}`}
+            <button
+              type="submit"
+              disabled={submitting}
+              className="min-h-12 w-full rounded-2xl bg-[#FACC15] px-4 py-3 text-sm font-extrabold text-[#064E3B] shadow-sm transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#064E3B] disabled:cursor-wait disabled:opacity-60"
             >
-              {notice}
-            </p>
-          )}
-        </form>
+              {submitting ? "በመመዝገብ ላይ..." : "አካውንት ፍጠር (Create Account)"}
+            </button>
+            {notice && (
+              <p
+                role={noticeIsError ? "alert" : "status"}
+                className={`text-center text-sm font-medium ${noticeIsError ? "text-[#DC2626]" : "text-[#0B6B46]"}`}
+              >
+                {notice}
+              </p>
+            )}
+          </form>
 
-        <div className="mt-6 flex flex-col items-center gap-3 text-sm">
-          <Link
-            href="/auth/login"
-            className="font-semibold text-teal-700 hover:text-teal-800"
-          >
-            Sign In
-          </Link>
-          <Link href="/" className="text-gray-500 hover:text-gray-800">
-            Back to Home
-          </Link>
+          <div className="mt-6 flex flex-col items-center gap-3 text-sm">
+            <Link
+              href="/auth/login"
+              className="font-bold text-[#0B6B46] hover:text-[#064E3B]"
+            >
+              ይግቡ (Sign In)
+            </Link>
+            <Link href="/" className="font-medium text-[#6B7280] hover:text-[#111827]">
+              ወደ መነሻ ይመለሱ (Back to Home)
+            </Link>
+          </div>
         </div>
       </section>
     </main>

@@ -2,11 +2,22 @@
 
 :root {
   color-scheme: light;
+  --bg-page: #ebf1ee;
+  --bg-hero: #064e3b;
+  --bg-hero-alt: #084c3a;
+  --text-mint: #a7f3d0;
+  --text-mint-soft: #d1fae5;
+  --accent-gold: #facc15;
+  --accent-gold-hover: #eab308;
+  --accent-coral: #dc2626;
+  --accent-green: #0b6b46;
+  --text-charcoal: #111827;
+  --text-muted: #6b7280;
 }
 
 body {
   min-height: 100vh;
-  background: #f3f4f6;
-  color: #111827;
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  background: var(--bg-page);
+  color: var(--text-charcoal);
+  font-family: var(--font-inter), var(--font-noto-ethiopic), system-ui, -apple-system, sans-serif;
 }

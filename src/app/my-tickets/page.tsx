@@ -25,6 +25,7 @@ import {
   SAVED_PHONES_STORAGE_KEY,
   saveDevicePhone,
 } from "@/lib/saved-phones";
+import { downloadTicketPng } from "@/lib/ticket-receipt";
 import { supabase } from "../../../lib/supabase";
 import type {
   OrderRow,
@@ -124,6 +125,7 @@ function mergeAndDeduplicateOrders(orderLists: PortalOrder[][]): PortalOrder[] {
       } else {
         ordersById.set(orderKey, {
           ...existing,
+          customer_phone: existing.customer_phone || order.customer_phone,
           tickets: uniqueTickets,
         });
       }
@@ -142,6 +144,25 @@ function saveLastPhone(phone: string) {
   if (!isValidEthiopianPhone(normalized)) return;
   window.localStorage.setItem(LAST_PHONE_STORAGE_KEY, normalized);
   window.dispatchEvent(new Event(GUEST_STORAGE_CHANGED_EVENT));
+}
+
+function hydrateCachedOrdersPhone(
+  orders: PortalOrder[],
+  fallbackPhone: string,
+): PortalOrder[] {
+  return orders.map((order) => {
+    const orderPhone = order.customer_phone || fallbackPhone;
+    return {
+      ...order,
+      customer_phone: orderPhone,
+      tickets: Array.isArray(order.tickets)
+        ? order.tickets.map((ticket) => ({
+            ...ticket,
+            customer_phone: ticket.customer_phone || orderPhone,
+          }))
+        : [],
+    };
+  });
 }
 
 function parseCachedTicketsMap(raw: string): Record<string, PortalOrder[]> {
@@ -163,7 +184,7 @@ function parseCachedTicketsMap(raw: string): Record<string, PortalOrder[]> {
       for (const [phone, orders] of Object.entries(parsed.byPhone)) {
         const normalized = normalizePhone(phone);
         if (isValidEthiopianPhone(normalized) && Array.isArray(orders)) {
-          result[normalized] = orders;
+          result[normalized] = hydrateCachedOrdersPhone(orders, normalized);
         }
       }
       return result;
@@ -177,7 +198,9 @@ function parseCachedTicketsMap(raw: string): Record<string, PortalOrder[]> {
     ) {
       const normalized = normalizePhone(parsed.phone);
       if (isValidEthiopianPhone(normalized)) {
-        return { [normalized]: parsed.orders };
+        return {
+          [normalized]: hydrateCachedOrdersPhone(parsed.orders, normalized),
+        };
       }
     }
 
@@ -475,172 +498,23 @@ function CloseIcon() {
   );
 }
 
-type TicketCardDetails = {
-  lotteryName: string;
-  ticketNumber: string;
-  customerName: string;
-  orderRef: string;
-};
-
-function roundedRect(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-) {
-  context.beginPath();
-  context.moveTo(x + radius, y);
-  context.lineTo(x + width - radius, y);
-  context.quadraticCurveTo(x + width, y, x + width, y + radius);
-  context.lineTo(x + width, y + height - radius);
-  context.quadraticCurveTo(
-    x + width,
-    y + height,
-    x + width - radius,
-    y + height,
+function DownloadIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-3.5 shrink-0"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M12 4v11m0 0-4-4m4 4 4-4M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.9"
+      />
+    </svg>
   );
-  context.lineTo(x + radius, y + height);
-  context.quadraticCurveTo(x, y + height, x, y + height - radius);
-  context.lineTo(x, y + radius);
-  context.quadraticCurveTo(x, y, x + radius, y);
-  context.closePath();
-}
-
-function drawTrophy(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number,
-) {
-  const scale = size / 64;
-  context.save();
-  context.translate(x, y);
-  context.scale(scale, scale);
-  context.fillStyle = "#f4c34e";
-  context.strokeStyle = "#f4c34e";
-  context.lineWidth = 5;
-  context.beginPath();
-  context.moveTo(15, 8);
-  context.lineTo(49, 8);
-  context.lineTo(46, 31);
-  context.quadraticCurveTo(43, 43, 32, 45);
-  context.quadraticCurveTo(21, 43, 18, 31);
-  context.closePath();
-  context.fill();
-  context.beginPath();
-  context.arc(14, 20, 10, -Math.PI / 2, Math.PI / 2);
-  context.stroke();
-  context.beginPath();
-  context.arc(50, 20, 10, Math.PI / 2, (Math.PI * 3) / 2);
-  context.stroke();
-  context.fillRect(28, 43, 8, 10);
-  context.fillRect(21, 53, 22, 5);
-  context.restore();
-}
-
-function downloadTicketPng(details: TicketCardDetails) {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1200;
-  canvas.height = 675;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Ticket image could not be created.");
-
-  const background = context.createLinearGradient(0, 0, 1200, 675);
-  background.addColorStop(0, "#e7f5f2");
-  background.addColorStop(1, "#f7faf9");
-  context.fillStyle = background;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  context.shadowColor = "rgba(15, 23, 42, 0.14)";
-  context.shadowBlur = 28;
-  context.shadowOffsetY = 12;
-  roundedRect(context, 54, 46, 1092, 583, 34);
-  context.fillStyle = "#ffffff";
-  context.fill();
-  context.shadowColor = "transparent";
-  context.shadowBlur = 0;
-  context.shadowOffsetY = 0;
-
-  const brandGradient = context.createLinearGradient(88, 82, 176, 170);
-  brandGradient.addColorStop(0, "#0d9488");
-  brandGradient.addColorStop(1, "#047857");
-  roundedRect(context, 88, 82, 88, 88, 22);
-  context.fillStyle = brandGradient;
-  context.fill();
-  drawTrophy(context, 106, 100, 52);
-
-  context.fillStyle = "#0f172a";
-  context.font = "700 40px Arial, sans-serif";
-  context.fillText("አራዳ", 198, 123);
-  context.fillStyle = "#64748b";
-  context.font = "600 17px Arial, sans-serif";
-  context.fillText("DIGITAL LOTTERY", 200, 151);
-
-  roundedRect(context, 864, 98, 250, 48, 24);
-  context.fillStyle = "#ecfdf5";
-  context.fill();
-  context.fillStyle = "#047857";
-  context.font = "700 16px Arial, sans-serif";
-  context.textAlign = "center";
-  context.fillText("CONFIRMED TICKET", 989, 128);
-  context.textAlign = "left";
-
-  context.strokeStyle = "#e2e8f0";
-  context.lineWidth = 2;
-  context.beginPath();
-  context.moveTo(88, 202);
-  context.lineTo(1112, 202);
-  context.stroke();
-
-  context.fillStyle = "#64748b";
-  context.font = "600 18px Arial, sans-serif";
-  context.fillText("LOTTERY", 92, 250);
-  context.fillStyle = "#0f172a";
-  context.font = "700 30px Arial, sans-serif";
-  context.fillText(details.lotteryName.slice(0, 42), 92, 290);
-
-  context.fillStyle = "#64748b";
-  context.font = "600 18px Arial, sans-serif";
-  context.fillText("TICKET NUMBER", 92, 356);
-  context.fillStyle = "#0f766e";
-  context.font = "700 68px ui-monospace, SFMono-Regular, Menlo, monospace";
-  context.fillText(details.ticketNumber.slice(0, 18), 92, 438);
-
-  context.strokeStyle = "#e2e8f0";
-  context.beginPath();
-  context.moveTo(88, 478);
-  context.lineTo(1112, 478);
-  context.stroke();
-
-  const fields = [
-    { label: "CUSTOMER", value: details.customerName },
-    { label: "ORDER REFERENCE", value: details.orderRef },
-    { label: "STATUS", value: "ACTIVE / CONFIRMED" },
-  ];
-  fields.forEach((field, index) => {
-    const x = 92 + index * 342;
-    context.fillStyle = "#64748b";
-    context.font = "600 15px Arial, sans-serif";
-    context.fillText(field.label, x, 523);
-    context.fillStyle = "#0f172a";
-    context.font = "700 19px Arial, sans-serif";
-    context.fillText(field.value.slice(0, 28), x, 558);
-  });
-
-  context.fillStyle = "#94a3b8";
-  context.font = "500 14px Arial, sans-serif";
-  context.fillText(
-    "Keep this ticket safe and check the official draw results.",
-    92,
-    594,
-  );
-
-  const link = document.createElement("a");
-  link.href = canvas.toDataURL("image/png");
-  link.download = `arada-${details.ticketNumber.replace(/[^a-z0-9-]/gi, "")}.png`;
-  link.click();
 }
 
 export default function MyTicketsPage() {
@@ -740,6 +614,9 @@ export default function MyTicketsPage() {
   >([]);
   const [ticketNotFound, setTicketNotFound] = useState(false);
   const [downloadError, setDownloadError] = useState("");
+  const [downloadingTicketId, setDownloadingTicketId] = useState<string | null>(
+    null,
+  );
   const phoneInputTouched = useRef(false);
   const lookupControllerRef = useRef<AbortController | null>(null);
   const startedLookupRef = useRef<string | null>(null);
@@ -980,20 +857,36 @@ export default function MyTicketsPage() {
     return () => subscription.unsubscribe();
   }, [checkoutPhone, orderSentFromQuery, savedLastPhone, savedPhones.length]);
 
-  function downloadCustomerTicket(order: PortalOrder, ticket: PortalTicket) {
+  async function downloadCustomerTicket(
+    order: PortalOrder,
+    ticket: PortalTicket,
+  ) {
+    const ticketKey = String(ticket.id);
+    if (downloadingTicketId === ticketKey) return;
+
     setDownloadError("");
+    setDownloadingTicketId(ticketKey);
     try {
-      downloadTicketPng({
+      await downloadTicketPng({
         lotteryName: order.lottery_title,
         ticketNumber: ticket.ticket_number,
         customerName: order.customer_name,
+        customerPhone:
+          ticket.customer_phone ||
+          order.customer_phone ||
+          (activePhones.length === 1 ? activePhones[0] : ""),
         orderRef: order.order_ref,
+        status: ticket.status,
       });
     } catch (error) {
       setDownloadError(
         error instanceof Error
           ? error.message
           : "Ticket image could not be downloaded.",
+      );
+    } finally {
+      setDownloadingTicketId((current) =>
+        current === ticketKey ? null : current,
       );
     }
   }
@@ -1352,17 +1245,17 @@ export default function MyTicketsPage() {
             {visibleToasts.map((toast) => (
               <div
                 key={toast.id}
-                className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-lg shadow-emerald-950/10"
+                className="pointer-events-auto flex items-start gap-3 rounded-2xl border border-[#0B6B46]/25 bg-white p-4 shadow-lg shadow-[#064E3B]/15"
               >
                 <span
                   aria-hidden="true"
-                  className="mt-1 size-2 shrink-0 rounded-full bg-emerald-500"
+                  className="mt-1.5 size-2.5 shrink-0 rounded-full bg-[#0B6B46]"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-emerald-900">
+                  <p className="text-sm font-extrabold text-[#064E3B]">
                     {toast.title}
                   </p>
-                  <p className="mt-0.5 text-sm leading-5 text-gray-600">
+                  <p className="mt-0.5 text-sm leading-5 text-[#6B7280]">
                     {toast.message}
                   </p>
                 </div>
@@ -1376,7 +1269,7 @@ export default function MyTicketsPage() {
                       ),
                     )
                   }
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-[#6B7280] transition hover:bg-[#EBF1EE] hover:text-[#111827]"
                 >
                   <CloseIcon />
                 </button>
@@ -1386,38 +1279,38 @@ export default function MyTicketsPage() {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-4 py-5 pb-10 sm:px-6 sm:py-8">
-        <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-6 pb-12 sm:px-6 sm:py-8">
+        <section className="rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/15 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">
-                  My Tickets
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                  የእኔ ቲኬቶች (My Tickets)
                 </h1>
                 {activePhones.length === 1 && (
-                  <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 sm:text-sm">
+                  <span className="rounded-full bg-[#FACC15] px-3 py-1 font-mono text-xs font-extrabold text-[#064E3B] sm:text-sm">
                     {activePhones[0]}
                   </span>
                 )}
                 {activePhones.length > 1 && (
-                  <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 sm:text-sm">
+                  <span className="rounded-full bg-[#FACC15] px-3 py-1 text-xs font-extrabold text-[#064E3B] sm:text-sm">
                     {activePhones.length} saved phones
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-sm text-gray-500">
-                Keep track of your lottery tickets.
+              <p className="mt-1.5 text-sm text-[#D1FAE5]">
+                የገዙዋቸውን የሎተሪ ቲኬቶች ሁኔታ ይከታተሉ። (Keep track of your lottery tickets.)
               </p>
             </div>
-            <span className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800">
-              <span className="size-2 rounded-full bg-amber-400" />
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#D1FAE5] ring-1 ring-white/15">
+              <span className="size-2 rounded-full bg-[#FACC15]" />
               {refreshingLookup ? "Refreshing..." : "Auto-Updating"}
             </span>
           </div>
 
           <div
             aria-label="Customer portal sections"
-            className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-gray-100 p-1"
+            className="mt-5 grid grid-cols-2 gap-2 rounded-2xl bg-white/10 p-1"
             role="tablist"
           >
             <button
@@ -1427,13 +1320,13 @@ export default function MyTicketsPage() {
               aria-selected={tab === "tickets"}
               aria-controls="my-tickets-panel"
               onClick={() => setTab("tickets")}
-              className={`min-h-10 rounded-lg px-3 text-sm font-semibold transition ${
+              className={`min-h-10 rounded-xl px-3 text-sm font-bold transition ${
                 tab === "tickets"
-                  ? "bg-white text-teal-800 shadow-sm"
-                  : "text-gray-500 hover:text-gray-800"
+                  ? "bg-[#FACC15] text-[#064E3B] shadow-xs"
+                  : "text-[#D1FAE5] hover:bg-white/10 hover:text-white"
               }`}
             >
-              My Tickets
+              የእኔ ቲኬቶች (My Tickets)
             </button>
             <button
               type="button"
@@ -1442,25 +1335,25 @@ export default function MyTicketsPage() {
               aria-selected={tab === "check"}
               aria-controls="check-ticket-panel"
               onClick={() => setTab("check")}
-              className={`min-h-10 rounded-lg px-3 text-sm font-semibold transition ${
+              className={`min-h-10 rounded-xl px-3 text-sm font-bold transition ${
                 tab === "check"
-                  ? "bg-white text-teal-800 shadow-sm"
-                  : "text-gray-500 hover:text-gray-800"
+                  ? "bg-[#FACC15] text-[#064E3B] shadow-xs"
+                  : "text-[#D1FAE5] hover:bg-white/10 hover:text-white"
               }`}
             >
-              Check Ticket
+              ቲኬት አረጋግጥ (Check Ticket)
             </button>
           </div>
         </section>
 
-        <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
+        <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
           <form
             onSubmit={submitPhoneSearch}
-            className="flex flex-col gap-2 sm:flex-row"
+            className="flex flex-col gap-2.5 sm:flex-row"
           >
             <label className="relative min-w-0 flex-1">
               <span className="sr-only">Search by phone number</span>
-              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
                 <PhoneIcon />
               </span>
               <input
@@ -1471,15 +1364,15 @@ export default function MyTicketsPage() {
                   phoneInputTouched.current = true;
                   setPhoneInputOverride(event.target.value);
                 }}
-                placeholder="Search by phone number"
-                className="h-11 w-full rounded-xl border border-gray-200 bg-gray-50 pl-10 pr-10 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
+                placeholder="በስልክ ቁጥር ይፈልጉ (ለምሳሌ: 0911223344)"
+                className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-11 pr-10 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
               />
               {phoneInput && (
                 <button
                   type="button"
                   aria-label="Clear phone search"
                   onClick={clearPhoneSearch}
-                  className="absolute inset-y-0 right-1 flex w-9 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                  className="absolute inset-y-0 right-1.5 flex w-9 items-center justify-center rounded-full text-[#6B7280] hover:bg-[#EBF1EE] hover:text-[#111827]"
                 >
                   <CloseIcon />
                 </button>
@@ -1487,15 +1380,15 @@ export default function MyTicketsPage() {
             </label>
             <button
               type="submit"
-              className="min-h-11 rounded-xl bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700"
+              className="min-h-12 rounded-2xl bg-[#0B6B46] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#064E3B]"
             >
-              Find
+              ፈልግ (Find)
             </button>
             {searchedPhoneOverride !== null && devicePhones.length > 0 && (
               <button
                 type="button"
                 onClick={showAllSavedPhones}
-                className="min-h-11 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-medium text-teal-800 transition hover:bg-teal-100"
+                className="min-h-12 rounded-2xl border border-[#0B6B46]/25 bg-[#D1FAE5]/35 px-4 py-2.5 text-sm font-bold text-[#064E3B] transition hover:bg-[#D1FAE5]/60"
               >
                 All saved ({devicePhones.length})
               </button>
@@ -1504,7 +1397,7 @@ export default function MyTicketsPage() {
               <button
                 type="button"
                 onClick={clearPhoneSearch}
-                className="min-h-11 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-600 transition hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
+                className="min-h-12 rounded-2xl border border-[#064E3B]/15 bg-white px-4 py-2.5 text-sm font-semibold text-[#6B7280] transition hover:border-[#064E3B]/30 hover:bg-[#F4F7F5] hover:text-[#111827]"
               >
                 Clear saved number / Switch phone
               </button>
@@ -1513,7 +1406,7 @@ export default function MyTicketsPage() {
 
           {recentPhones.length > 0 && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <span className="mr-1 text-xs font-medium text-gray-500">
+              <span className="mr-1 text-xs font-semibold text-[#6B7280]">
                 Recent:
               </span>
               {recentPhones.map((phone) => (
@@ -1521,7 +1414,7 @@ export default function MyTicketsPage() {
                   key={phone}
                   type="button"
                   onClick={() => searchByPhone(phone)}
-                  className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:border-teal-300 hover:text-teal-700"
+                  className="rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-3 py-1.5 font-mono text-xs font-semibold text-[#064E3B] transition hover:border-[#0B6B46] hover:bg-[#D1FAE5]/30"
                 >
                   {phone}
                 </button>
@@ -1529,55 +1422,55 @@ export default function MyTicketsPage() {
               <button
                 type="button"
                 onClick={clearRecent}
-                className="px-2 py-1 text-xs font-medium text-gray-400 underline-offset-2 hover:text-gray-700 hover:underline"
+                className="px-2 py-1 text-xs font-semibold text-[#6B7280] underline-offset-2 hover:text-[#111827] hover:underline"
               >
                 Clear
               </button>
             </div>
           )}
           {storageError && (
-            <p role="alert" className="mt-3 text-sm text-red-600">
+            <p role="alert" className="mt-3 text-sm font-medium text-[#DC2626]">
               {storageError}
             </p>
           )}
         </section>
 
         {tab === "tickets" ? (
-          <div id="my-tickets-panel" role="tabpanel" aria-labelledby="my-tickets-tab">
-            <section className="mb-4 grid grid-cols-2 gap-3">
+          <div id="my-tickets-panel" role="tabpanel" aria-labelledby="my-tickets-tab" className="space-y-4">
+            <section className="grid grid-cols-2 gap-3 sm:gap-4">
               {[
                 {
-                  label: "Active",
+                  label: "አክቲቭ (Active)",
                   value: activeCount,
-                  tone: "text-emerald-700",
-                  dot: "bg-emerald-500",
+                  tone: "text-[#0B6B46]",
+                  dot: "bg-[#0B6B46]",
                 },
                 {
-                  label: "Pending",
+                  label: "በማረጋገጥ ላይ (Pending)",
                   value: pendingCount,
-                  tone: "text-amber-700",
-                  dot: "bg-amber-400",
+                  tone: "text-[#B45309]",
+                  dot: "bg-[#FACC15]",
                 },
               ].map((stat) => (
                 <div
                   key={stat.label}
-                  className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200"
+                  className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-5"
                 >
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
+                  <p className="flex items-center gap-2 text-xs font-bold text-[#6B7280]">
                     <span
                       aria-hidden="true"
-                      className={`size-2 rounded-full ${stat.dot}`}
+                      className={`size-2.5 rounded-full ${stat.dot}`}
                     />
                     {stat.label}
                   </p>
-                  <p className={`mt-2 text-2xl font-bold ${stat.tone}`}>
+                  <p className={`mt-2 text-3xl font-extrabold ${stat.tone}`}>
                     {stat.value}
                   </p>
                 </div>
               ))}
             </section>
 
-            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
+            <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div
                   aria-label="Filter tickets by status"
@@ -1586,19 +1479,19 @@ export default function MyTicketsPage() {
                 >
                   {(["all", "active", "pending", "rejected"] as const).map(
                     (value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={filter === value}
-                      onClick={() => setFilter(value)}
-                      className={`min-h-9 rounded-full border px-3.5 text-sm font-medium capitalize transition ${
-                        filter === value
-                          ? "border-teal-600 bg-teal-50 text-teal-800"
-                          : "border-gray-200 text-gray-500 hover:border-gray-300"
-                      }`}
-                    >
-                      {value === "all" ? "All" : value}
-                    </button>
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={filter === value}
+                        onClick={() => setFilter(value)}
+                        className={`min-h-9 rounded-full border px-4 text-xs font-bold capitalize transition sm:text-sm ${
+                          filter === value
+                            ? "border-[#064E3B] bg-[#064E3B] text-white"
+                            : "border-[#064E3B]/15 bg-[#F4F7F5] text-[#6B7280] hover:border-[#0B6B46]/40 hover:text-[#111827]"
+                        }`}
+                      >
+                        {value === "all" ? "All" : value}
+                      </button>
                     ),
                   )}
                 </div>
@@ -1609,29 +1502,29 @@ export default function MyTicketsPage() {
                     value={ticketSearch}
                     onChange={(event) => setTicketSearch(event.target.value)}
                     placeholder="Ticket #..."
-                    className="h-10 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
+                    className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] outline-none placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
                   />
                 </label>
               </div>
 
               {hasInvalidManualSearch ? (
-                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                <p className="mt-6 rounded-2xl bg-[#F4F7F5] px-4 py-8 text-center text-sm font-medium text-[#6B7280]">
                   Enter a valid Ethiopian mobile number (e.g. 0911223344).
                 </p>
               ) : activePhones.length === 0 ? (
-                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
-                  Search by phone number to view ticket orders.
+                <p className="mt-6 rounded-2xl bg-[#F4F7F5] px-4 py-8 text-center text-sm font-medium text-[#6B7280]">
+                  ቲኬቶችዎን ለማየት ስልክ ቁጥርዎን ያስገቡ። (Search by phone number to view ticket orders.)
                 </p>
               ) : loadingLookup ? (
-                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                <p className="mt-6 rounded-2xl bg-[#F4F7F5] px-4 py-8 text-center text-sm font-medium text-[#6B7280]">
                   Loading your tickets...
                 </p>
               ) : !ordersReady && !databaseError ? (
-                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                <p className="mt-6 rounded-2xl bg-[#F4F7F5] px-4 py-8 text-center text-sm font-medium text-[#6B7280]">
                   Loading your tickets...
                 </p>
               ) : groupedOrders.size === 0 ? (
-                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                <p className="mt-6 rounded-2xl bg-[#F4F7F5] px-4 py-8 text-center text-sm font-medium text-[#6B7280]">
                   {phoneOrders.length > 0
                     ? "No tickets match the selected filter."
                     : "No tickets found for this phone number."}
@@ -1641,7 +1534,7 @@ export default function MyTicketsPage() {
                   {downloadError && (
                     <p
                       role="alert"
-                      className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700"
+                      className="rounded-2xl border border-[#DC2626]/20 bg-red-50 px-4 py-3 text-sm font-medium text-[#DC2626]"
                     >
                       {downloadError}
                     </p>
@@ -1666,41 +1559,41 @@ export default function MyTicketsPage() {
                       return (
                         <article
                           key={lotteryId}
-                          className="overflow-hidden rounded-2xl border border-gray-200"
+                          className="overflow-hidden rounded-3xl border border-[#064E3B]/15 bg-white shadow-xs"
                         >
-                          <div className="flex flex-wrap items-start justify-between gap-3 bg-gray-50 p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3 bg-[#064E3B] p-4 text-white sm:px-5">
                             <div>
                               <div className="flex items-center gap-2">
-                                <h2 className="font-semibold text-gray-900">
+                                <h2 className="text-base font-extrabold text-white">
                                   {firstOrder.lottery_title}
                                 </h2>
-                                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium capitalize text-emerald-700">
+                                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold capitalize text-[#A7F3D0]">
                                   {firstOrder.lottery_status}
                                 </span>
                               </div>
-                              <p className="mt-1 text-xs text-gray-500">
+                              <p className="mt-1 text-xs font-medium text-[#D1FAE5]">
                                 Draw date: {formatDrawDate(firstOrder.draw_date)}
                               </p>
                             </div>
-                            <div className="flex gap-4 text-right text-xs">
+                            <div className="flex gap-5 text-right text-xs">
                               <p>
-                                <span className="block text-gray-500">
-                                  Tickets
+                                <span className="block text-[#A7F3D0]">
+                                  ቲኬቶች
                                 </span>
-                                <span className="mt-0.5 block font-semibold text-gray-900">
+                                <span className="mt-0.5 block text-sm font-extrabold text-white">
                                   {allTickets.length}
                                 </span>
                               </p>
                               <p>
-                                <span className="block text-gray-500">Total</span>
-                                <span className="mt-0.5 block font-semibold text-gray-900">
-                                  {totalAmount.toLocaleString()} ETB
+                                <span className="block text-[#A7F3D0]">ጠቅላላ</span>
+                                <span className="mt-0.5 block text-sm font-extrabold text-[#FACC15]">
+                                  {totalAmount.toLocaleString()} ብር
                                 </span>
                               </p>
                             </div>
                           </div>
 
-                          <div className="divide-y divide-gray-100">
+                          <div className="divide-y divide-[#064E3B]/10">
                             {lotteryOrders.map((order) => {
                               const orderTickets = allTickets.filter(
                                 (item) =>
@@ -1717,40 +1610,40 @@ export default function MyTicketsPage() {
                                   key={order.id}
                                   className={
                                     rejected
-                                      ? "border-l-4 border-rose-400 bg-rose-50/40 p-3.5 sm:p-4"
-                                      : "p-3.5 sm:p-4"
+                                      ? "border-l-4 border-[#DC2626] bg-red-50/40 p-4 sm:p-5"
+                                      : "p-4 sm:p-5"
                                   }
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-400">
+                                    <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[#6B7280]">
                                       <span className="min-w-0 break-all">
                                         Order ref:{" "}
-                                        <span className="font-mono font-medium text-gray-600">
+                                        <span className="font-mono font-bold text-[#111827]">
                                           {order.order_ref}
                                         </span>
                                       </span>
                                       <span aria-hidden="true">•</span>
                                       <span className="capitalize">
                                         Payment:{" "}
-                                        <span className="font-medium text-gray-600">
+                                        <span className="font-bold text-[#111827]">
                                           {order.payment_method}
                                         </span>
                                       </span>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span
-                                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
+                                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
                                           rejected
-                                            ? "bg-rose-50 text-rose-800"
+                                            ? "bg-[#DC2626] text-white"
                                             : order.status.toLowerCase() ===
                                                 "pending"
-                                              ? "bg-amber-50 text-amber-800"
-                                              : "bg-emerald-50 text-emerald-800"
+                                              ? "bg-[#FEF9C3] text-[#854D0E]"
+                                              : "bg-[#D1FAE5] text-[#064E3B]"
                                         }`}
                                       >
                                         {rejected ? "Rejected" : order.status}
                                       </span>
-                                      <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
+                                      <span className="rounded-full bg-[#EBF1EE] px-2.5 py-0.5 text-[11px] font-bold text-[#064E3B]">
                                         {order.tickets.length} Ticket
                                         {order.tickets.length === 1 ? "" : "s"}
                                       </span>
@@ -1758,14 +1651,14 @@ export default function MyTicketsPage() {
                                   </div>
 
                                   {rejected && (
-                                    <p className="mt-2.5 rounded-xl bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">
+                                    <p className="mt-2.5 rounded-2xl border border-[#DC2626]/20 bg-red-50 px-3.5 py-2.5 text-xs leading-5 font-medium text-[#DC2626]">
                                       Rejection reason:{" "}
                                       {order.rejection_reason?.trim() ||
                                         "Payment could not be verified"}
                                     </p>
                                   )}
 
-                                  <div className="mt-2.5 divide-y divide-gray-100">
+                                  <div className="mt-3 divide-y divide-gray-100">
                                     {orderTickets.map(({ ticket }) => {
                                       const ticketStatusLower =
                                         ticket.status.toLowerCase();
@@ -1785,47 +1678,55 @@ export default function MyTicketsPage() {
                                           className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-1"
                                         >
                                           <div className="min-w-0">
-                                            <p className="font-mono text-sm font-semibold text-gray-900">
+                                            <p className="font-mono text-sm font-extrabold text-[#064E3B]">
                                               {ticket.ticket_number}
                                             </p>
-                                            <p className="mt-0.5 text-xs text-gray-500">
+                                            <p className="mt-0.5 text-xs font-medium text-[#6B7280]">
                                               {order.customer_name}
                                             </p>
                                           </div>
                                           <div className="flex flex-wrap items-center gap-1.5">
                                             <span
-                                              className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
+                                              className={`rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${
                                                 ticketRejected
-                                                  ? "bg-rose-50 text-rose-800"
+                                                  ? "bg-red-100 text-[#DC2626]"
                                                   : ticketPending
-                                                    ? "bg-amber-50 text-amber-800"
-                                                    : "bg-emerald-50 text-emerald-800"
+                                                    ? "bg-[#FEF9C3] text-[#854D0E]"
+                                                    : "bg-[#D1FAE5] text-[#064E3B]"
                                               }`}
                                             >
                                               {ticket.status}
                                             </span>
                                             {ticketPending && (
-                                              <span className="whitespace-nowrap rounded-full bg-amber-50/70 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                                              <span className="whitespace-nowrap rounded-full bg-[#FEF9C3]/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#854D0E]">
                                                 Waiting approval
                                               </span>
                                             )}
                                             {active && (
-                                              <span className="whitespace-nowrap rounded-full bg-emerald-50/70 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                              <span className="whitespace-nowrap rounded-full bg-[#D1FAE5]/70 px-2.5 py-0.5 text-[11px] font-semibold text-[#0B6B46]">
                                                 Approved
                                               </span>
                                             )}
                                             {active && (
                                               <button
                                                 type="button"
+                                                disabled={
+                                                  downloadingTicketId ===
+                                                  String(ticket.id)
+                                                }
                                                 onClick={() =>
-                                                  downloadCustomerTicket(
+                                                  void downloadCustomerTicket(
                                                     order,
                                                     ticket,
                                                   )
                                                 }
-                                                className="min-h-8 rounded-lg border border-teal-200 px-2.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
+                                                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#0B6B46]/30 bg-[#EBF1EE] px-3 text-xs font-bold text-[#064E3B] transition hover:bg-[#0B6B46] hover:text-white disabled:cursor-wait disabled:opacity-60"
                                               >
-                                                Download Ticket
+                                                <DownloadIcon />
+                                                {downloadingTicketId ===
+                                                String(ticket.id)
+                                                  ? "Preparing..."
+                                                  : "Download PNG"}
                                               </button>
                                             )}
                                           </div>
@@ -1850,19 +1751,18 @@ export default function MyTicketsPage() {
             id="check-ticket-panel"
             role="tabpanel"
             aria-labelledby="check-ticket-tab"
-            className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5"
+            className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6"
           >
-            <h2 className="text-lg font-semibold text-gray-900">
-              Check Ticket
+            <h2 className="text-lg font-extrabold text-[#111827]">
+              ቲኬት ያረጋግጡ (Check Ticket)
             </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Search for a ticket or order reference associated with the phone
-              number above.
+            <p className="mt-1 text-sm text-[#6B7280]">
+              ከላይ ባስገቡት ስልክ ቁጥር የተያዙ ቲኬቶችን ወይም የትዕዛዝ መለያ (Order Ref) ይፈልጉ።
             </p>
-            <form onSubmit={checkTicket} className="mt-4 space-y-3">
+            <form onSubmit={checkTicket} className="mt-4 space-y-3.5">
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Lottery
+                <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                  ዕጣ (Lottery)
                 </span>
                 <select
                   value={lotteryFilter}
@@ -1871,7 +1771,7 @@ export default function MyTicketsPage() {
                     setTicketCheckResults([]);
                     setTicketNotFound(false);
                   }}
-                  className="h-11 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none transition focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
+                  className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] outline-none transition focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
                 >
                   <option value="all">All Lotteries</option>
                   {lotteryOptions.map((lottery) => (
@@ -1882,8 +1782,8 @@ export default function MyTicketsPage() {
                 </select>
               </label>
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Ticket Number or Order Ref
+                <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                  የቲኬት ቁጥር ወይም Order Ref
                 </span>
                 <input
                   type="text"
@@ -1894,72 +1794,79 @@ export default function MyTicketsPage() {
                     setTicketCheckResults([]);
                     setTicketNotFound(false);
                   }}
-                  placeholder="e.g. R1-034, 034, or Order Ref"
-                  className="h-11 w-full rounded-xl border border-gray-200 bg-gray-50 px-3 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-100"
+                  placeholder="ለምሳሌ: R1-034, 034, ወይም ARD-..."
+                  className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] outline-none placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
                 />
               </label>
               <button
                 type="submit"
-                disabled={activePhones.length === 0 || hasInvalidManualSearch || checkingTicket}
-                className="min-h-11 w-full rounded-xl bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={
+                  activePhones.length === 0 ||
+                  hasInvalidManualSearch ||
+                  checkingTicket
+                }
+                className="min-h-12 w-full rounded-2xl bg-[#0B6B46] px-6 py-2.5 text-sm font-bold text-white transition hover:bg-[#064E3B] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {checkingTicket ? "Checking..." : "Check Ticket"}
+                {checkingTicket ? "በመፈተሽ ላይ..." : "ቲኬት አረጋግጥ (Check Ticket)"}
               </button>
             </form>
 
             {checkError && (
-              <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+              <p
+                role="alert"
+                className="mt-4 rounded-2xl border border-[#DC2626]/20 bg-red-50 p-3.5 text-sm font-medium text-[#DC2626]"
+              >
                 {checkError}
               </p>
             )}
             {activePhones.length === 0 || hasInvalidManualSearch ? (
-              <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-                Find tickets by phone number first.
+              <p className="mt-4 rounded-2xl bg-[#FEF9C3] p-3.5 text-sm font-semibold text-[#854D0E]">
+                በመጀመሪያ ከላይ ስልክ ቁጥርዎን ያስገቡ። (Find tickets by phone number first.)
               </p>
             ) : ticketCheckResults.length > 0 ? (
               <div
                 role="status"
-                className="mt-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"
+                className="mt-4 space-y-3 rounded-2xl border border-[#0B6B46]/20 bg-[#D1FAE5]/35 p-4"
               >
                 {ticketCheckResults.map(
                   ({ lotteryName, orderRef, status, tickets, matchedBy }) => (
-                  <div
-                    key={`${orderRef}-${matchedBy}-${tickets.join(",")}`}
-                    className="rounded-lg bg-white/70 p-3"
-                  >
-                    <p className="text-sm font-semibold text-emerald-900">
-                      {lotteryName}
-                    </p>
-                    <p className="mt-1 text-xs text-emerald-800">
-                      Matched by{" "}
-                      {matchedBy === "reference"
-                        ? "order reference"
-                        : "ticket number"}
-                      {matchedBy === "reference" && `: ${orderRef}`}
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {tickets.map((ticket) => (
-                        <span
-                          key={ticket}
-                          className="rounded-md bg-emerald-100 px-2 py-1 font-mono text-xs font-semibold text-emerald-900"
-                        >
-                          {ticket}
-                        </span>
-                      ))}
+                    <div
+                      key={`${orderRef}-${matchedBy}-${tickets.join(",")}`}
+                      className="rounded-2xl bg-white p-4 shadow-xs"
+                    >
+                      <p className="text-sm font-extrabold text-[#064E3B]">
+                        {lotteryName}
+                      </p>
+                      <p className="mt-1 text-xs font-medium text-[#0B6B46]">
+                        Matched by{" "}
+                        {matchedBy === "reference"
+                          ? "order reference"
+                          : "ticket number"}
+                        {matchedBy === "reference" && `: ${orderRef}`}
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {tickets.map((ticket) => (
+                          <span
+                            key={ticket}
+                            className="rounded-full bg-[#FACC15] px-3 py-1 font-mono text-xs font-extrabold text-[#064E3B]"
+                          >
+                            {ticket}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="mt-2.5 text-xs font-bold capitalize text-[#6B7280]">
+                        {status.toLowerCase() === "pending"
+                          ? "Pending payment approval"
+                          : status}
+                      </p>
                     </div>
-                    <p className="mt-2 text-xs font-medium capitalize text-gray-600">
-                      {status.toLowerCase() === "pending"
-                        ? "Pending payment approval"
-                        : status}
-                    </p>
-                  </div>
                   ),
                 )}
               </div>
             ) : ticketNotFound ? (
               <p
                 role="status"
-                className="mt-4 rounded-xl bg-gray-50 p-4 text-sm text-gray-600"
+                className="mt-4 rounded-2xl bg-[#F4F7F5] p-4 text-sm font-medium text-[#6B7280]"
               >
                 Ticket or order reference not found for this phone number and
                 lottery.
