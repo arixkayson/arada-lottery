@@ -10,6 +10,7 @@ import {
   normalizeEthiopianPhone,
 } from "@/lib/phone-auth";
 import { saveRecentPhone } from "@/lib/recent-phones";
+import { saveDevicePhone } from "@/lib/saved-phones";
 import {
   getReceiptMimeType,
   RECEIPT_MAX_SIZE,
@@ -355,6 +356,7 @@ export default function CheckoutModal({
             "pool_platform_last_phone",
             normalizedPhone,
           );
+          saveDevicePhone(normalizedPhone);
           saveRecentPhone(normalizedPhone);
         } catch (error) {
           console.error("Could not save the checkout phone in local storage.", {

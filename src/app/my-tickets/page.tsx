@@ -18,6 +18,13 @@ import {
   RECENT_PHONES_STORAGE_KEY,
   saveRecentPhone,
 } from "@/lib/recent-phones";
+import {
+  normalizeAndDedupePhones,
+  parseSavedPhonesSnapshot,
+  SAVED_PHONES_CHANGED_EVENT,
+  SAVED_PHONES_STORAGE_KEY,
+  saveDevicePhone,
+} from "@/lib/saved-phones";
 import { supabase } from "../../../lib/supabase";
 import type {
   OrderRow,
@@ -73,6 +80,63 @@ type CachedTicketsEntry = {
   orders: PortalOrder[];
 };
 
+type CachedTicketsStore = {
+  byPhone: Record<string, PortalOrder[]>;
+};
+
+function formatDrawDate(drawDate: string) {
+  if (!drawDate) return "—";
+  const parsedSource = /^\d{4}-\d{2}-\d{2}$/.test(drawDate)
+    ? `${drawDate}T00:00:00`
+    : drawDate;
+  const date = new Date(parsedSource);
+  return Number.isNaN(date.getTime())
+    ? drawDate
+    : date.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+}
+
+function mergeAndDeduplicateOrders(orderLists: PortalOrder[][]): PortalOrder[] {
+  const ordersById = new Map<string, PortalOrder>();
+  const seenTicketIds = new Set<string>();
+
+  for (const list of orderLists) {
+    for (const order of list) {
+      const orderKey = String(order.id);
+      const existing = ordersById.get(orderKey);
+      const uniqueTickets: PortalTicket[] = existing ? [...existing.tickets] : [];
+
+      for (const ticket of order.tickets ?? []) {
+        const ticketKey = String(ticket.id);
+        if (seenTicketIds.has(ticketKey)) continue;
+        seenTicketIds.add(ticketKey);
+        uniqueTickets.push(ticket);
+      }
+
+      if (!existing) {
+        ordersById.set(orderKey, {
+          ...order,
+          tickets: uniqueTickets,
+        });
+      } else {
+        ordersById.set(orderKey, {
+          ...existing,
+          tickets: uniqueTickets,
+        });
+      }
+    }
+  }
+
+  return Array.from(ordersById.values()).sort(
+    (first, second) =>
+      new Date(second.created_at).getTime() -
+      new Date(first.created_at).getTime(),
+  );
+}
+
 function saveLastPhone(phone: string) {
   const normalized = normalizePhone(phone);
   if (!isValidEthiopianPhone(normalized)) return;
@@ -80,43 +144,81 @@ function saveLastPhone(phone: string) {
   window.dispatchEvent(new Event(GUEST_STORAGE_CHANGED_EVENT));
 }
 
-function parseCachedTicketsSnapshot(
-  raw: string,
-  phone: string,
-): PortalOrder[] | null {
-  const normalized = normalizePhone(phone);
-  if (!normalized || !raw) return null;
+function parseCachedTicketsMap(raw: string): Record<string, PortalOrder[]> {
+  if (!raw) return {};
   try {
-    const parsed = JSON.parse(raw) as Partial<CachedTicketsEntry> | null;
+    const parsed = JSON.parse(raw) as
+      | Partial<CachedTicketsStore>
+      | Partial<CachedTicketsEntry>
+      | null;
+    if (!parsed || typeof parsed !== "object") return {};
+
     if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      typeof parsed.phone !== "string" ||
-      !Array.isArray(parsed.orders)
+      "byPhone" in parsed &&
+      parsed.byPhone &&
+      typeof parsed.byPhone === "object" &&
+      !Array.isArray(parsed.byPhone)
     ) {
-      return null;
+      const result: Record<string, PortalOrder[]> = {};
+      for (const [phone, orders] of Object.entries(parsed.byPhone)) {
+        const normalized = normalizePhone(phone);
+        if (isValidEthiopianPhone(normalized) && Array.isArray(orders)) {
+          result[normalized] = orders;
+        }
+      }
+      return result;
     }
-    if (normalizePhone(parsed.phone) !== normalized) return null;
-    return parsed.orders;
+
+    if (
+      "phone" in parsed &&
+      typeof parsed.phone === "string" &&
+      "orders" in parsed &&
+      Array.isArray(parsed.orders)
+    ) {
+      const normalized = normalizePhone(parsed.phone);
+      if (isValidEthiopianPhone(normalized)) {
+        return { [normalized]: parsed.orders };
+      }
+    }
+
+    return {};
   } catch {
-    return null;
+    return {};
+  }
+}
+
+function readCachedTicketsMap(): Record<string, PortalOrder[]> {
+  try {
+    const raw = window.localStorage.getItem(CACHED_TICKETS_STORAGE_KEY) ?? "";
+    return parseCachedTicketsMap(raw);
+  } catch {
+    return {};
   }
 }
 
 function readCachedTickets(phone: string): PortalOrder[] | null {
-  try {
-    const raw = window.localStorage.getItem(CACHED_TICKETS_STORAGE_KEY) ?? "";
-    return parseCachedTicketsSnapshot(raw, phone);
-  } catch {
-    return null;
-  }
+  const normalized = normalizePhone(phone);
+  if (!normalized) return null;
+  const map = readCachedTicketsMap();
+  return Array.isArray(map[normalized]) ? map[normalized] : null;
 }
 
-function saveCachedTickets(phone: string, orders: PortalOrder[]) {
-  const normalized = normalizePhone(phone);
-  if (!normalized) return;
+function saveCachedTicketsBatch(
+  entries: Array<{ phone: string; orders: PortalOrder[] }>,
+) {
   try {
-    const payload: CachedTicketsEntry = { phone: normalized, orders };
+    const nextMap = { ...readCachedTicketsMap() };
+    let changed = false;
+
+    for (const { phone, orders } of entries) {
+      const normalized = normalizePhone(phone);
+      if (!isValidEthiopianPhone(normalized)) continue;
+      nextMap[normalized] = orders;
+      changed = true;
+    }
+
+    if (!changed) return;
+    const payload: CachedTicketsStore = { byPhone: nextMap };
     window.localStorage.setItem(
       CACHED_TICKETS_STORAGE_KEY,
       JSON.stringify(payload),
@@ -270,6 +372,29 @@ function getCheckoutOrderRefSnapshot() {
 
 function getServerCheckoutOrderRefSnapshot() {
   return "";
+}
+
+function subscribeToSavedPhones(onStoreChange: () => void) {
+  function handleStorage(event: StorageEvent) {
+    if (event.key === null || event.key === SAVED_PHONES_STORAGE_KEY) {
+      onStoreChange();
+    }
+  }
+
+  window.addEventListener("storage", handleStorage);
+  window.addEventListener(SAVED_PHONES_CHANGED_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", handleStorage);
+    window.removeEventListener(SAVED_PHONES_CHANGED_EVENT, onStoreChange);
+  };
+}
+
+function getSavedPhonesSnapshot() {
+  try {
+    return window.localStorage.getItem(SAVED_PHONES_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 function subscribeToGuestStorage(onStoreChange: () => void) {
@@ -539,6 +664,11 @@ export default function MyTicketsPage() {
     getCheckoutOrderRefSnapshot,
     getServerCheckoutOrderRefSnapshot,
   );
+  const savedPhonesSnapshot = useSyncExternalStore(
+    subscribeToSavedPhones,
+    getSavedPhonesSnapshot,
+    getServerEmptySnapshot,
+  );
   const savedLastPhone = useSyncExternalStore(
     subscribeToGuestStorage,
     getLastPhoneSnapshot,
@@ -548,6 +678,10 @@ export default function MyTicketsPage() {
     subscribeToGuestStorage,
     getCachedTicketsSnapshot,
     getServerEmptySnapshot,
+  );
+  const savedPhones = useMemo(
+    () => parseSavedPhonesSnapshot(savedPhonesSnapshot),
+    [savedPhonesSnapshot],
   );
   const recentData = useMemo(() => {
     if (
@@ -582,7 +716,7 @@ export default function MyTicketsPage() {
   const [loadingLookup, setLoadingLookup] = useState(false);
   const [refreshingLookup, setRefreshingLookup] = useState(false);
   const [lookupSequence, setLookupSequence] = useState(0);
-  const [loadedPhone, setLoadedPhone] = useState("");
+  const [loadedPhonesKey, setLoadedPhonesKey] = useState("");
   const [databaseError, setDatabaseError] = useState("");
   const [phoneInputOverride, setPhoneInputOverride] = useState<string | null>(
     null,
@@ -609,33 +743,65 @@ export default function MyTicketsPage() {
   const phoneInputTouched = useRef(false);
   const lookupControllerRef = useRef<AbortController | null>(null);
   const startedLookupRef = useRef<string | null>(null);
-  const loadedPhoneRef = useRef("");
+  const loadedPhonesKeyRef = useRef("");
   const hasCachedOrdersRef = useRef(false);
   const recentPhones = recentData.phones;
   const queryParams = useMemo(
     () => new URLSearchParams(locationSnapshot),
     [locationSnapshot],
   );
-  const searchedPhone =
-    searchedPhoneOverride ?? (checkoutPhone || savedLastPhone);
-  const phoneInput = phoneInputOverride ?? (checkoutPhone || savedLastPhone);
-  const orderSentFromQuery = queryParams.get("orderSent") === "1";
-  const normalizedSearchPhone = normalizePhone(searchedPhone);
-  const cachedOrdersForPhone = useMemo(
+  const devicePhones = useMemo(
     () =>
-      parseCachedTicketsSnapshot(cachedTicketsSnapshot, normalizedSearchPhone),
-    [cachedTicketsSnapshot, normalizedSearchPhone],
+      normalizeAndDedupePhones([
+        checkoutPhone,
+        ...savedPhones,
+        savedLastPhone,
+      ]),
+    [checkoutPhone, savedPhones, savedLastPhone],
   );
-  const hasServerOrdersForPhone =
-    Boolean(normalizedSearchPhone) && loadedPhone === normalizedSearchPhone;
+  const activePhones = useMemo(() => {
+    if (searchedPhoneOverride === null) {
+      return devicePhones;
+    }
+    if (!searchedPhoneOverride.trim()) {
+      return [];
+    }
+    return normalizeAndDedupePhones([searchedPhoneOverride]);
+  }, [devicePhones, searchedPhoneOverride]);
+  const activePhonesKey = activePhones.join(",");
+  const hasInvalidManualSearch =
+    searchedPhoneOverride !== null &&
+    searchedPhoneOverride.trim() !== "" &&
+    activePhones.length === 0;
+  const phoneInput =
+    phoneInputOverride ??
+    (checkoutPhone || (devicePhones.length === 1 ? devicePhones[0] : ""));
+  const orderSentFromQuery = queryParams.get("orderSent") === "1";
+  const cachedOrdersMap = useMemo(
+    () => parseCachedTicketsMap(cachedTicketsSnapshot),
+    [cachedTicketsSnapshot],
+  );
+  const cachedOrdersForActivePhones = useMemo(() => {
+    if (activePhones.length === 0) return null;
+    const cachedLists: PortalOrder[][] = [];
+    for (const phone of activePhones) {
+      if (Array.isArray(cachedOrdersMap[phone])) {
+        cachedLists.push(cachedOrdersMap[phone]);
+      }
+    }
+    if (cachedLists.length === 0) return null;
+    return mergeAndDeduplicateOrders(cachedLists);
+  }, [activePhones, cachedOrdersMap]);
+  const hasServerOrdersForActivePhones =
+    Boolean(activePhonesKey) && loadedPhonesKey === activePhonesKey;
   const ordersReady =
-    hasServerOrdersForPhone || cachedOrdersForPhone !== null;
+    hasServerOrdersForActivePhones || cachedOrdersForActivePhones !== null;
   const phoneOrders = useMemo(
     () =>
-      hasServerOrdersForPhone
+      hasServerOrdersForActivePhones
         ? orders
-        : (cachedOrdersForPhone ?? []),
-    [hasServerOrdersForPhone, orders, cachedOrdersForPhone],
+        : (cachedOrdersForActivePhones ?? []),
+    [hasServerOrdersForActivePhones, orders, cachedOrdersForActivePhones],
   );
   const lotteryOptions = Array.from(
     new Map(
@@ -646,15 +812,16 @@ export default function MyTicketsPage() {
     ).values(),
   );
   const queryToasts = useMemo(() => {
-    if (!searchedPhone) return [];
+    if (activePhones.length === 0) return [];
 
     const notifications: PortalToast[] = [];
+    const normalizedCheckoutPhone = normalizePhone(checkoutPhone);
     const isOrderArrival =
       orderSentFromQuery &&
       searchedPhoneOverride === null &&
       Boolean(checkoutPhone) &&
       Boolean(checkoutOrderRef) &&
-      normalizePhone(checkoutPhone) === normalizedSearchPhone;
+      isValidEthiopianPhone(normalizedCheckoutPhone);
     if (isOrderArrival) {
       const requestedCount = Number(queryParams.get("count"));
       const arrivedOrder = phoneOrders.find(
@@ -670,7 +837,7 @@ export default function MyTicketsPage() {
       notifications.push({
         id: "order-sent",
         title: "Order Sent",
-        message: `Order sent! ${count} ${ticketWord} held for ${searchedPhone}. Your tickets become active once payment is checked.`,
+        message: `Order sent! ${count} ${ticketWord} held for ${checkoutPhone}. Your tickets become active once payment is checked.`,
       });
     }
 
@@ -686,14 +853,13 @@ export default function MyTicketsPage() {
     }
     return notifications;
   }, [
-    normalizedSearchPhone,
+    activePhones.length,
     orderSentFromQuery,
     ordersReady,
     phoneOrders,
     queryParams,
     checkoutPhone,
     checkoutOrderRef,
-    searchedPhone,
     searchedPhoneOverride,
   ]);
   const visibleToasts = toastOverride ?? queryToasts;
@@ -701,20 +867,14 @@ export default function MyTicketsPage() {
     recentData.error ||
     storageMessage ||
     (ordersReady ? databaseError : "");
-  const lotteryCount = new Set(
-    phoneOrders.map((order) => String(order.lottery_id)),
-  ).size;
-  const ticketCount = phoneOrders
-    .filter((order) => order.status.toLowerCase() !== "rejected")
-    .reduce(
-      (total, order) => total + (order.tickets?.length ?? 0),
-      0,
-    );
   const activeCount = phoneOrders.reduce(
     (total, order) =>
       total +
-      order.tickets.filter((ticket) => ticket.status.toLowerCase() === "active")
-        .length,
+      order.tickets.filter((ticket) =>
+        ["active", "confirmed", "approved"].includes(
+          ticket.status.toLowerCase(),
+        ),
+      ).length,
     0,
   );
   const pendingCount = phoneOrders.reduce(
@@ -759,9 +919,25 @@ export default function MyTicketsPage() {
   }, new Map<string, PortalOrder[]>());
 
   useEffect(() => {
-    loadedPhoneRef.current = loadedPhone;
-    hasCachedOrdersRef.current = cachedOrdersForPhone !== null;
-  }, [loadedPhone, cachedOrdersForPhone]);
+    loadedPhonesKeyRef.current = loadedPhonesKey;
+    hasCachedOrdersRef.current = cachedOrdersForActivePhones !== null;
+  }, [loadedPhonesKey, cachedOrdersForActivePhones]);
+
+  useEffect(() => {
+    if (!orderSentFromQuery || !checkoutPhone) return;
+    const normalized = normalizePhone(checkoutPhone);
+    if (!isValidEthiopianPhone(normalized)) return;
+    if (!savedPhones.includes(normalized)) {
+      try {
+        saveDevicePhone(normalized);
+      } catch (error) {
+        console.error("Could not save checkout phone to device list.", {
+          message:
+            error instanceof Error ? error.message : "Unknown storage error",
+        });
+      }
+    }
+  }, [checkoutPhone, orderSentFromQuery, savedPhones]);
 
   useEffect(() => {
     function prefillFromUser(user: User | null) {
@@ -769,6 +945,7 @@ export default function MyTicketsPage() {
         orderSentFromQuery ||
         checkoutPhone ||
         savedLastPhone ||
+        savedPhones.length > 0 ||
         phoneInputTouched.current ||
         !user
       ) {
@@ -801,7 +978,7 @@ export default function MyTicketsPage() {
     });
 
     return () => subscription.unsubscribe();
-  }, [checkoutPhone, orderSentFromQuery, savedLastPhone]);
+  }, [checkoutPhone, orderSentFromQuery, savedLastPhone, savedPhones.length]);
 
   function downloadCustomerTicket(order: PortalOrder, ticket: PortalTicket) {
     setDownloadError("");
@@ -822,49 +999,88 @@ export default function MyTicketsPage() {
   }
 
   useEffect(() => {
-    if (!isValidEthiopianPhone(normalizedSearchPhone)) {
+    if (!activePhonesKey) {
       return;
     }
 
-    const requestKey = `${lookupSequence}:${normalizedSearchPhone}`;
+    const phonesToFetch = activePhonesKey.split(",").filter(Boolean);
+    if (phonesToFetch.length === 0) {
+      return;
+    }
+
+    const requestKey = `${lookupSequence}:${activePhonesKey}`;
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       if (startedLookupRef.current === requestKey) return;
       startedLookupRef.current = requestKey;
       lookupControllerRef.current = controller;
       const hasExistingOrders =
-        loadedPhoneRef.current === normalizedSearchPhone ||
+        loadedPhonesKeyRef.current === activePhonesKey ||
         hasCachedOrdersRef.current;
       setLoadingLookup(!hasExistingOrders);
       setRefreshingLookup(hasExistingOrders);
 
-      void fetchCustomerOrders(normalizedSearchPhone, controller.signal)
-        .then((customerOrders) => {
+      void Promise.allSettled(
+        phonesToFetch.map(async (phone) => ({
+          phone,
+          orders: await fetchCustomerOrders(phone, controller.signal),
+        })),
+      )
+        .then((results) => {
           if (controller.signal.aborted) return;
-          loadedPhoneRef.current = normalizedSearchPhone;
-          setOrders(customerOrders);
-          setDatabaseError("");
-          setLoadedPhone(normalizedSearchPhone);
-          saveLastPhone(normalizedSearchPhone);
-          saveCachedTickets(normalizedSearchPhone, customerOrders);
-        })
-        .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          const message =
-            error instanceof Error
-              ? error.message
-              : "Could not connect to the ticket service. Please try again.";
-          if (
-            loadedPhoneRef.current === normalizedSearchPhone ||
-            hasCachedOrdersRef.current
-          ) {
-            setDatabaseError(message);
+
+          const currentCache = readCachedTicketsMap();
+          const fulfilledEntries: Array<{
+            phone: string;
+            orders: PortalOrder[];
+          }> = [];
+          const orderLists: PortalOrder[][] = [];
+          let firstErrorMessage = "";
+
+          results.forEach((result, index) => {
+            const phone = phonesToFetch[index];
+            if (result.status === "fulfilled") {
+              fulfilledEntries.push(result.value);
+              orderLists.push(result.value.orders);
+            } else {
+              if (!firstErrorMessage) {
+                firstErrorMessage =
+                  result.reason instanceof Error
+                    ? result.reason.message
+                    : "Could not connect to the ticket service. Please try again.";
+              }
+              if (Array.isArray(currentCache[phone])) {
+                orderLists.push(currentCache[phone]);
+              }
+            }
+          });
+
+          if (fulfilledEntries.length > 0) {
+            saveCachedTicketsBatch(fulfilledEntries);
+            const merged = mergeAndDeduplicateOrders(orderLists);
+            loadedPhonesKeyRef.current = activePhonesKey;
+            setOrders(merged);
+            setLoadedPhonesKey(activePhonesKey);
+            setDatabaseError(
+              fulfilledEntries.length < phonesToFetch.length
+                ? firstErrorMessage
+                : "",
+            );
             return;
           }
-          loadedPhoneRef.current = normalizedSearchPhone;
+
+          if (
+            loadedPhonesKeyRef.current === activePhonesKey ||
+            hasCachedOrdersRef.current
+          ) {
+            setDatabaseError(firstErrorMessage);
+            return;
+          }
+
+          loadedPhonesKeyRef.current = activePhonesKey;
           setOrders([]);
-          setDatabaseError(message);
-          setLoadedPhone(normalizedSearchPhone);
+          setDatabaseError(firstErrorMessage);
+          setLoadedPhonesKey(activePhonesKey);
         })
         .finally(() => {
           if (lookupControllerRef.current === controller) {
@@ -882,7 +1098,7 @@ export default function MyTicketsPage() {
         lookupControllerRef.current = null;
       }
     };
-  }, [lookupSequence, normalizedSearchPhone]);
+  }, [lookupSequence, activePhonesKey]);
 
   function searchByPhone(phone: string) {
     const trimmedPhone = phone.trim();
@@ -901,12 +1117,12 @@ export default function MyTicketsPage() {
     setRefreshingLookup(false);
     setLookupSequence((current) => current + 1);
     if (cachedOrders && isValidEthiopianPhone(normalized)) {
-      loadedPhoneRef.current = normalized;
-      setLoadedPhone(normalized);
+      loadedPhonesKeyRef.current = normalized;
+      setLoadedPhonesKey(normalized);
       setOrders(cachedOrders);
     } else {
-      loadedPhoneRef.current = "";
-      setLoadedPhone("");
+      loadedPhonesKeyRef.current = "";
+      setLoadedPhonesKey("");
       setOrders([]);
     }
     setDatabaseError("");
@@ -952,6 +1168,25 @@ export default function MyTicketsPage() {
     }
   }
 
+  function showAllSavedPhones() {
+    phoneInputTouched.current = true;
+    startedLookupRef.current = null;
+    loadedPhonesKeyRef.current = "";
+    setPhoneInputOverride(null);
+    setSearchedPhoneOverride(null);
+    setLoadingLookup(false);
+    setRefreshingLookup(false);
+    setLookupSequence((current) => current + 1);
+    setDatabaseError("");
+    setTicketSearch("");
+    setTicketLookup("");
+    setLotteryFilter("all");
+    setTicketCheckResults([]);
+    setTicketNotFound(false);
+    setCheckError("");
+    setToastOverride(null);
+  }
+
   function submitPhoneSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     searchByPhone(phoneInput);
@@ -960,14 +1195,14 @@ export default function MyTicketsPage() {
   function clearPhoneSearch() {
     phoneInputTouched.current = true;
     startedLookupRef.current = null;
-    loadedPhoneRef.current = "";
+    loadedPhonesKeyRef.current = "";
     hasCachedOrdersRef.current = false;
     setPhoneInputOverride("");
     setSearchedPhoneOverride("");
     setLoadingLookup(false);
     setRefreshingLookup(false);
     setOrders([]);
-    setLoadedPhone("");
+    setLoadedPhonesKey("");
     setDatabaseError("");
     setTicketSearch("");
     setTicketLookup("");
@@ -999,7 +1234,7 @@ export default function MyTicketsPage() {
       setTicketNotFound(true);
       return;
     }
-    if (!searchedPhone.trim()) {
+    if (activePhones.length === 0 || hasInvalidManualSearch) {
       setCheckError("Enter your phone number first.");
       return;
     }
@@ -1009,11 +1244,16 @@ export default function MyTicketsPage() {
     setTicketNotFound(false);
     setTicketCheckResults([]);
     try {
-      const customerOrders = await fetchCustomerOrders(searchedPhone);
-      const normalized = normalizePhone(searchedPhone);
-      if (isValidEthiopianPhone(normalized)) {
-        saveCachedTickets(normalized, customerOrders);
-      }
+      const results = await Promise.all(
+        activePhones.map(async (phone) => ({
+          phone,
+          orders: await fetchCustomerOrders(phone),
+        })),
+      );
+      saveCachedTicketsBatch(results);
+      const customerOrders = mergeAndDeduplicateOrders(
+        results.map((entry) => entry.orders),
+      );
       const lotteryOrders = customerOrders.filter(
         (order) =>
           lotteryFilter === "all" ||
@@ -1154,9 +1394,14 @@ export default function MyTicketsPage() {
                 <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">
                   My Tickets
                 </h1>
-                {searchedPhone && (
+                {activePhones.length === 1 && (
                   <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 sm:text-sm">
-                    {searchedPhone}
+                    {activePhones[0]}
+                  </span>
+                )}
+                {activePhones.length > 1 && (
+                  <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 sm:text-sm">
+                    {activePhones.length} saved phones
                   </span>
                 )}
               </div>
@@ -1246,7 +1491,16 @@ export default function MyTicketsPage() {
             >
               Find
             </button>
-            {(searchedPhone || phoneInput) && (
+            {searchedPhoneOverride !== null && devicePhones.length > 0 && (
+              <button
+                type="button"
+                onClick={showAllSavedPhones}
+                className="min-h-11 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-medium text-teal-800 transition hover:bg-teal-100"
+              >
+                All saved ({devicePhones.length})
+              </button>
+            )}
+            {(activePhones.length > 0 || phoneInput) && (
               <button
                 type="button"
                 onClick={clearPhoneSearch}
@@ -1290,10 +1544,8 @@ export default function MyTicketsPage() {
 
         {tab === "tickets" ? (
           <div id="my-tickets-panel" role="tabpanel" aria-labelledby="my-tickets-tab">
-            <section className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <section className="mb-4 grid grid-cols-2 gap-3">
               {[
-                { label: "Lotteries", value: lotteryCount, tone: "text-gray-900" },
-                { label: "Tickets", value: ticketCount, tone: "text-gray-900" },
                 {
                   label: "Active",
                   value: activeCount,
@@ -1312,12 +1564,10 @@ export default function MyTicketsPage() {
                   className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200"
                 >
                   <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500">
-                    {stat.dot && (
-                      <span
-                        aria-hidden="true"
-                        className={`size-2 rounded-full ${stat.dot}`}
-                      />
-                    )}
+                    <span
+                      aria-hidden="true"
+                      className={`size-2 rounded-full ${stat.dot}`}
+                    />
                     {stat.label}
                   </p>
                   <p className={`mt-2 text-2xl font-bold ${stat.tone}`}>
@@ -1364,13 +1614,13 @@ export default function MyTicketsPage() {
                 </label>
               </div>
 
-              {!searchedPhone ? (
-                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
-                  Search by phone number to view ticket orders.
-                </p>
-              ) : !isValidEthiopianPhone(normalizedSearchPhone) ? (
+              {hasInvalidManualSearch ? (
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
                   Enter a valid Ethiopian mobile number (e.g. 0911223344).
+                </p>
+              ) : activePhones.length === 0 ? (
+                <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                  Search by phone number to view ticket orders.
                 </p>
               ) : loadingLookup ? (
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
@@ -1382,7 +1632,9 @@ export default function MyTicketsPage() {
                 </p>
               ) : groupedOrders.size === 0 ? (
                 <p className="mt-6 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
-                  No tickets found for this phone number.
+                  {phoneOrders.length > 0
+                    ? "No tickets match the selected filter."
+                    : "No tickets found for this phone number."}
                 </p>
               ) : (
                 <div className="mt-5 space-y-4">
@@ -1427,7 +1679,7 @@ export default function MyTicketsPage() {
                                 </span>
                               </div>
                               <p className="mt-1 text-xs text-gray-500">
-                                Draw date: {firstOrder.draw_date || "—"}
+                                Draw date: {formatDrawDate(firstOrder.draw_date)}
                               </p>
                             </div>
                             <div className="flex gap-4 text-right text-xs">
@@ -1465,67 +1717,74 @@ export default function MyTicketsPage() {
                                   key={order.id}
                                   className={
                                     rejected
-                                      ? "border-l-4 border-rose-400 bg-rose-50/40 p-4"
-                                      : "p-4"
+                                      ? "border-l-4 border-rose-400 bg-rose-50/40 p-3.5 sm:p-4"
+                                      : "p-3.5 sm:p-4"
                                   }
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <p className="min-w-0 break-all text-xs text-gray-500">
-                                      Order reference:{" "}
-                                      <span className="font-medium text-gray-700">
-                                        {order.order_ref}
+                                    <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-gray-400">
+                                      <span className="min-w-0 break-all">
+                                        Order ref:{" "}
+                                        <span className="font-mono font-medium text-gray-600">
+                                          {order.order_ref}
+                                        </span>
                                       </span>
-                                    </p>
-                                    <span
-                                      className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${
-                                        rejected
-                                          ? "bg-rose-50 text-rose-800"
-                                          : order.status.toLowerCase() ===
-                                              "pending"
-                                          ? "bg-amber-50 text-amber-800"
-                                          : "bg-emerald-50 text-emerald-800"
-                                      }`}
-                                    >
-                                      {rejected
-                                        ? "Rejected"
-                                        : order.status}
-                                    </span>
-                                    <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-800">
-                                      {order.tickets.length} Ticket
-                                      {order.tickets.length === 1 ? "" : "s"}
-                                    </span>
+                                      <span aria-hidden="true">•</span>
+                                      <span className="capitalize">
+                                        Payment:{" "}
+                                        <span className="font-medium text-gray-600">
+                                          {order.payment_method}
+                                        </span>
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span
+                                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${
+                                          rejected
+                                            ? "bg-rose-50 text-rose-800"
+                                            : order.status.toLowerCase() ===
+                                                "pending"
+                                              ? "bg-amber-50 text-amber-800"
+                                              : "bg-emerald-50 text-emerald-800"
+                                        }`}
+                                      >
+                                        {rejected ? "Rejected" : order.status}
+                                      </span>
+                                      <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800">
+                                        {order.tickets.length} Ticket
+                                        {order.tickets.length === 1 ? "" : "s"}
+                                      </span>
+                                    </div>
                                   </div>
-                                  <p className="mt-1 text-xs text-gray-500">
-                                    Payment method: {order.payment_method}
-                                  </p>
 
                                   {rejected && (
-                                    <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2.5 text-xs leading-5 text-rose-800">
+                                    <p className="mt-2.5 rounded-xl bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">
                                       Rejection reason:{" "}
                                       {order.rejection_reason?.trim() ||
                                         "Payment could not be verified"}
                                     </p>
                                   )}
 
-                                  {order.status.toLowerCase() === "pending" && (
-                                    <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-800">
-                                      Waiting for payment approval. Tickets
-                                      become active once confirmed.
-                                    </p>
-                                  )}
-
-                                  <div className="mt-3 divide-y divide-gray-100">
+                                  <div className="mt-2.5 divide-y divide-gray-100">
                                     {orderTickets.map(({ ticket }) => {
+                                      const ticketStatusLower =
+                                        ticket.status.toLowerCase();
                                       const active = [
                                         "active",
                                         "confirmed",
-                                      ].includes(ticket.status.toLowerCase());
+                                        "approved",
+                                      ].includes(ticketStatusLower);
+                                      const ticketPending =
+                                        ticketStatusLower === "pending";
+                                      const ticketRejected =
+                                        ticketStatusLower === "rejected";
+
                                       return (
                                         <div
                                           key={ticket.id}
-                                          className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-1 last:pb-1"
+                                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-1"
                                         >
-                                          <div>
+                                          <div className="min-w-0">
                                             <p className="font-mono text-sm font-semibold text-gray-900">
                                               {ticket.ticket_number}
                                             </p>
@@ -1533,20 +1792,28 @@ export default function MyTicketsPage() {
                                               {order.customer_name}
                                             </p>
                                           </div>
-                                          <div className="flex flex-wrap items-center gap-2">
+                                          <div className="flex flex-wrap items-center gap-1.5">
                                             <span
-                                              className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize ${
-                                                ticket.status.toLowerCase() ===
-                                                "rejected"
+                                              className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
+                                                ticketRejected
                                                   ? "bg-rose-50 text-rose-800"
-                                                  : ticket.status.toLowerCase() ===
-                                                      "pending"
+                                                  : ticketPending
                                                     ? "bg-amber-50 text-amber-800"
                                                     : "bg-emerald-50 text-emerald-800"
                                               }`}
                                             >
                                               {ticket.status}
                                             </span>
+                                            {ticketPending && (
+                                              <span className="whitespace-nowrap rounded-full bg-amber-50/70 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                                                Waiting approval
+                                              </span>
+                                            )}
+                                            {active && (
+                                              <span className="whitespace-nowrap rounded-full bg-emerald-50/70 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                                Approved
+                                              </span>
+                                            )}
                                             {active && (
                                               <button
                                                 type="button"
@@ -1633,7 +1900,7 @@ export default function MyTicketsPage() {
               </label>
               <button
                 type="submit"
-                disabled={!searchedPhone || checkingTicket}
+                disabled={activePhones.length === 0 || hasInvalidManualSearch || checkingTicket}
                 className="min-h-11 w-full rounded-xl bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {checkingTicket ? "Checking..." : "Check Ticket"}
@@ -1645,7 +1912,7 @@ export default function MyTicketsPage() {
                 {checkError}
               </p>
             )}
-            {!searchedPhone ? (
+            {activePhones.length === 0 || hasInvalidManualSearch ? (
               <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
                 Find tickets by phone number first.
               </p>
