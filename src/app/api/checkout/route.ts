@@ -431,7 +431,7 @@ export async function POST(request: Request) {
         {
           error: `${
             duplicateTicket
-              ? "One of those ticket numbers was just taken. Refresh the ticket grid and choose another."
+              ? "This ticket was just reserved by someone else. Please pick another ticket."
               : "Could not save the selected tickets. Please try again."
           }${cleanupNote}${receiptCleanupNote}`,
         },

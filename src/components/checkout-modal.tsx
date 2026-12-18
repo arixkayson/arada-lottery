@@ -20,6 +20,8 @@ import type { DatabaseId } from "../../lib/database.types";
 
 type PaymentMethod = "telebirr" | "cbe";
 
+class CheckoutValidationError extends Error {}
+
 type CheckoutModalProps = {
   selectedTickets: string[];
   totalAmount: number;
@@ -341,11 +343,19 @@ export default function CheckoutModal({
           receipt: receiptClaim,
         }),
       });
-      const result = (await response.json()) as {
+      const result = (await response.json().catch(() => ({}))) as {
         error?: string;
         orderRef?: string;
       };
       if (!response.ok || !result.orderRef) {
+        if (response.status >= 400 && response.status < 500 && result.error) {
+          throw new CheckoutValidationError(result.error);
+        }
+        if (response.status === 409) {
+          throw new CheckoutValidationError(
+            "This ticket was just reserved by someone else. Please pick another ticket.",
+          );
+        }
         throw new Error(result.error ?? "Could not complete your purchase.");
       }
 
@@ -392,11 +402,12 @@ export default function CheckoutModal({
           ? error.message
           : "The request could not be completed.";
       console.error("Could not complete customer checkout.", { message });
-      const receiptFailure =
+      const directFailure =
+        error instanceof CheckoutValidationError ||
         message.startsWith("Receipt upload failed") ||
         message.startsWith("Could not prepare the receipt");
       setOrderError(
-        receiptFailure
+        directFailure
           ? message
           : `Could not confirm your purchase: ${message}. Check My Tickets before retrying in case the order was submitted.`,
       );
@@ -670,7 +681,10 @@ export default function CheckoutModal({
                 </p>
               )}
               {orderError && (
-                <p role="alert" className="text-sm text-red-600">
+                <p
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"
+                >
                   {orderError}
                 </p>
               )}
