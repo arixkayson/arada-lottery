@@ -295,7 +295,13 @@ export default function CheckoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [paymentInstructions, setPaymentInstructions] = useState("");
+  const [step, setStep] = useState<1 | 2>(1);
+  const [stepError, setStepError] = useState("");
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(
+    null,
+  );
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
+  const receiptPreviewRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
   const urgencyBadge = daysUntilDrawAmharic(drawDate, drawTime);
 
@@ -326,6 +332,24 @@ export default function CheckoutModal({
   }, []);
 
   useEffect(() => {
+    return () => {
+      if (receiptPreviewRef.current) {
+        URL.revokeObjectURL(receiptPreviewRef.current);
+      }
+    };
+  }, []);
+
+  function updateReceiptPreview(file: File | null) {
+    if (receiptPreviewRef.current) {
+      URL.revokeObjectURL(receiptPreviewRef.current);
+      receiptPreviewRef.current = null;
+    }
+    const url = file ? URL.createObjectURL(file) : null;
+    receiptPreviewRef.current = url;
+    setReceiptPreviewUrl(url);
+  }
+
+  useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
@@ -344,22 +368,26 @@ export default function CheckoutModal({
     setOrderError("");
 
     if (!file) {
+      updateReceiptPreview(null);
       setReceiptFile(null);
       return;
     }
     if (!getReceiptMimeType(file)) {
       input.value = "";
+      updateReceiptPreview(null);
       setReceiptFile(null);
       setOrderError(
         "Choose a JPEG, PNG, WebP, HEIC, HEIF, AVIF, GIF, BMP, or TIFF receipt image.",
       );
       return;
     }
+    updateReceiptPreview(file);
     setReceiptFile(file);
     input.value = "";
   }
 
   function removeReceipt() {
+    updateReceiptPreview(null);
     setReceiptFile(null);
     setOrderError("");
     if (receiptInputRef.current) receiptInputRef.current.value = "";
@@ -376,6 +404,22 @@ export default function CheckoutModal({
     } catch {
       setCopyError("Copy is unavailable. Please copy the number manually.");
     }
+  }
+
+  function goToPaymentStep() {
+    setStepError("");
+    if (!fullName.trim()) {
+      setStepError("እባክዎ ሙሉ ስምዎን ያስገቡ። (Enter your full name.)");
+      return;
+    }
+    const normalized = normalizeEthiopianPhone(phoneNumber.trim());
+    if (!isValidEthiopianPhone(normalized)) {
+      setStepError(
+        "እባክዎ ትክክለኛ የኢትዮጵያ ስልክ ቁጥር ያስገቡ። (Enter a valid Ethiopian phone number, e.g. 0911223344.)",
+      );
+      return;
+    }
+    setStep(2);
   }
 
   async function confirmPayment(event: FormEvent<HTMLFormElement>) {
@@ -599,11 +643,61 @@ export default function CheckoutModal({
         </header>
 
         <main className="mx-auto w-full max-w-2xl flex-1 space-y-2.5 px-3 py-3 pb-8 sm:space-y-4 sm:px-6 sm:py-5 sm:pb-12">
+          <nav aria-label="Checkout progress" className="pt-1">
+            <ol className="flex items-center gap-2 sm:gap-3">
+              {(
+                [
+                  [1, "1. መረጃዎ", "Your Info"],
+                  [2, "2. ክፍያ", "Payment"],
+                ] as const
+              ).map(([stepNumber, amharic, english], index) => {
+                const isActive = step === stepNumber;
+                const isDone = step > stepNumber;
+                return (
+                  <li key={stepNumber} className="flex flex-1 items-center gap-2 sm:gap-3">
+                    <span
+                      aria-current={isActive ? "step" : undefined}
+                      className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold transition sm:size-8 sm:text-sm ${
+                        isActive
+                          ? "bg-[#064E3B] text-[#FACC15] ring-2 ring-[#FACC15]/60"
+                          : isDone
+                            ? "bg-[#0B6B46] text-white"
+                            : "bg-[#EBF1EE] text-[#6B7280] ring-1 ring-[#064E3B]/10"
+                      }`}
+                    >
+                      {isDone ? "✓" : stepNumber}
+                    </span>
+                    <span
+                      className={`text-xs font-extrabold sm:text-sm ${
+                        isActive || isDone
+                          ? "text-[#064E3B]"
+                          : "text-[#6B7280]"
+                      }`}
+                    >
+                      {amharic}
+                      <span className="ml-1 hidden text-[10px] font-semibold text-[#6B7280] sm:inline">
+                        {english}
+                      </span>
+                    </span>
+                    {index === 0 && (
+                      <span
+                        aria-hidden="true"
+                        className={`h-0.5 flex-1 rounded-full transition ${
+                          isDone ? "bg-[#0B6B46]" : "bg-[#064E3B]/10"
+                        }`}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+
           <h1
             id="checkout-heading"
             className="text-xl font-extrabold tracking-tight text-[#111827] sm:text-3xl"
           >
-            ክፍያ እና ማረጋገጫ
+            {step === 1 ? "የደንበኛ መረጃ" : "ክፍያ እና ማረጋገጫ"}
           </h1>
 
           {/* Order Summary Hero Card */}
@@ -657,59 +751,93 @@ export default function CheckoutModal({
             </div>
           </section>
 
+          {step === 1 && (
+            <>
+              {/* Customer Info Card */}
+              <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
+                <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
+                  የደንበኛ መረጃ
+                </h2>
+
+                <div className="mt-2 space-y-1.5 sm:mt-4 sm:space-y-4">
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
+                      ሙሉ ስም
+                    </span>
+                    <div className="relative">
+                      <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
+                        <UserIcon />
+                      </span>
+                      <input
+                        type="text"
+                        name="payer_full_name"
+                        autoComplete="off"
+                        placeholder="ለምሳሌ: አበበ ከበደ"
+                        value={fullName}
+                        onChange={(event) => setFullName(event.target.value)}
+                        disabled={submitting}
+                        required
+                        className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-10 pr-3 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:pl-11 sm:pr-4"
+                      />
+                    </div>
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
+                      ስልክ ቁጥር
+                    </span>
+                    <div className="relative">
+                      <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
+                        <PhoneIcon />
+                      </span>
+                      <input
+                        type="tel"
+                        name="payer_phone"
+                        autoComplete="off"
+                        placeholder="ለምሳሌ: 0911223344"
+                        value={phoneNumber}
+                        onChange={(event) => setPhoneNumber(event.target.value)}
+                        disabled={submitting}
+                        required
+                        className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-10 pr-3 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:pl-11 sm:pr-4"
+                      />
+                    </div>
+                  </label>
+                </div>
+              </section>
+
+              {stepError && (
+                <p
+                  role="alert"
+                  className="rounded-2xl border border-[#DC2626]/25 bg-red-50 px-4 py-3 text-sm font-semibold text-[#DC2626]"
+                >
+                  {stepError}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={goToPaymentStep}
+                className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#064E3B] px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-[#0B6B46] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#064E3B]"
+              >
+                <span>ቀጥል →</span>
+              </button>
+            </>
+          )}
+
+          {step === 2 && (
           <form onSubmit={confirmPayment} className="space-y-2.5 sm:space-y-4">
-            {/* Customer Info Card */}
-            <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
-              <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
-                የደንበኛ መረጃ
-              </h2>
-
-              <div className="mt-2 space-y-1.5 sm:mt-4 sm:space-y-4">
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
-                    ሙሉ ስም
-                  </span>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
-                      <UserIcon />
-                    </span>
-                    <input
-                      type="text"
-                      name="payer_full_name"
-                      autoComplete="off"
-                      placeholder="ለምሳሌ: አበበ ከበደ"
-                      value={fullName}
-                      onChange={(event) => setFullName(event.target.value)}
-                      disabled={submitting}
-                      required
-                      className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-10 pr-3 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:pl-11 sm:pr-4"
-                    />
-                  </div>
-                </label>
-
-                <label className="block">
-                  <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
-                    ስልክ ቁጥር
-                  </span>
-                  <div className="relative">
-                    <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
-                      <PhoneIcon />
-                    </span>
-                    <input
-                      type="tel"
-                      name="payer_phone"
-                      autoComplete="off"
-                      placeholder="ለምሳሌ: 0911223344"
-                      value={phoneNumber}
-                      onChange={(event) => setPhoneNumber(event.target.value)}
-                      disabled={submitting}
-                      required
-                      className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-10 pr-3 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:pl-11 sm:pr-4"
-                    />
-                  </div>
-                </label>
-              </div>
-            </section>
+            <button
+              type="button"
+              onClick={() => {
+                setStepError("");
+                setStep(1);
+              }}
+              disabled={submitting}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-4 text-sm font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white disabled:opacity-50"
+            >
+              ← ተመለስ
+            </button>
 
             {/* Payment Method & Receipt Upload Card */}
             <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
@@ -826,7 +954,7 @@ export default function CheckoutModal({
               <div className="mt-3 sm:mt-4">
                                 <label className="block">
                   <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
-                    የግብይት መለያ ቁጥር (Transaction Reference / Receipt ID)
+                    የግብይት ቁጥር (Transaction ID / Receipt No.)
                   </span>
                   <div className="relative">
                     <input
@@ -860,7 +988,7 @@ export default function CheckoutModal({
 
               <div className="mt-3 sm:mt-4">
                 <p className="mb-2 text-xs font-bold text-[#111827]">
-                  የክፍያ ደረሰኝ (Screenshot){" "}
+                  የክፍያ ስክሪንሾት (Screenshot){" "}
                   <span className="font-normal text-[#6B7280]">(Optional)</span>
                 </p>
                                 <p className="mb-2 inline-block rounded-md bg-red-50 px-2 py-1 text-[11px] leading-snug font-medium text-red-600">
@@ -883,13 +1011,23 @@ export default function CheckoutModal({
 
                 {receiptFile ? (
                   <div className="flex flex-col gap-2.5 rounded-2xl border-2 border-dashed border-[#0B6B46]/40 bg-[#D1FAE5]/25 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-4">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#064E3B]">
-                        {receiptFile.name}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#6B7280]">
-                        {(receiptFile.size / (1024 * 1024)).toFixed(1)} MB
-                      </p>
+                    <div className="flex min-w-0 items-center gap-3">
+                      {receiptPreviewUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={receiptPreviewUrl}
+                          alt="Payment receipt preview"
+                          className="size-14 shrink-0 rounded-xl border border-[#064E3B]/15 bg-white object-cover"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[#064E3B]">
+                          {receiptFile.name}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[#6B7280]">
+                          {(receiptFile.size / (1024 * 1024)).toFixed(1)} MB
+                        </p>
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -950,6 +1088,14 @@ export default function CheckoutModal({
             )}
 
             <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 py-2.5">
+                <span className="text-xs font-bold text-[#6B7280]">
+                  ጠቅላላ ክፍያ:
+                </span>
+                <span className="text-base font-extrabold text-[#064E3B]">
+                  {totalAmount.toLocaleString()} ብር
+                </span>
+              </div>
               <button
                 type="submit"
                 disabled={submitting}
@@ -983,7 +1129,7 @@ export default function CheckoutModal({
                     ? "በመጫን ላይ... (Uploading...)"
                     : submitting
                       ? "በማስኬድ ላይ... (Processing...)"
-                      : "ትዕዛዝ ላክ (ይዘዝ) →"}
+                      : "ትዕዛዙን ጨርስ"}
                 </span>
               </button>
 
@@ -992,6 +1138,7 @@ export default function CheckoutModal({
               </p>
             </div>
           </form>
+          )}
         </main>
       </div>
     </div>
