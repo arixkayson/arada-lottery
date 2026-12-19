@@ -20,6 +20,14 @@ export function isValidEthiopianPhone(phone: string) {
   return /^0[79]\d{8}$/.test(phone);
 }
 
+// Masks a phone number for public display, e.g. 0911****44. The full number is
+// never returned from this helper.
+export function maskEthiopianPhone(phone: string) {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.length < 6) return "****";
+  return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
+}
+
 export function getEthiopianPhoneSearchValues(phone: string): string[] | null {
   const trimmed = phone.trim();
   const digits = trimmed.replace(/\D/g, "");

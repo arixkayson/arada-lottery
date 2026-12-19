@@ -68,6 +68,25 @@ function generateOrderReference() {
   return `ARD-${suffix}`;
 }
 
+// Default per-order cap when a lottery does not define max_tickets_per_order.
+const DEFAULT_MAX_TICKETS_PER_ORDER = 10;
+
+// Clear, customer-facing reason why a lottery cannot accept orders right now.
+function lotteryUnavailableMessage(status: string) {
+  switch (status.toLowerCase()) {
+    case "draft":
+      return "ይህ ዕጣ ገና አልተከፈተም። (This lottery is not open yet.)";
+    case "paused":
+      return "ይህ ዕጣ ለጊዜው ተቋርጧል። (This lottery is paused and cannot accept orders.)";
+    case "sold_out":
+      return "ይህ ዕጣ በሙሉ ተሽጧል። (This lottery is sold out.)";
+    case "completed":
+      return "ይህ ዕጣ ተጠናቋል። (This lottery is completed.)";
+    default:
+      return "ይህ ዕጣ ተዘግቷል። (This lottery is closed and cannot accept orders.)";
+  }
+}
+
 function isReceiptUploadClaim(value: unknown): value is ReceiptUploadClaim {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const claim = value as Partial<ReceiptUploadClaim>;
@@ -161,13 +180,6 @@ export async function POST(request: Request) {
     );
   }
 
-  if (selectedTickets.length > 10) {
-    return jsonNoStore(
-      { error: "You can purchase a maximum of 10 tickets per order." },
-      400,
-    );
-  }
-
   const lotteryId = isDatabaseId(body.lotteryId);
   if (lotteryId === null) {
     return jsonNoStore({ error: "Invalid lottery." }, 400);
@@ -254,7 +266,9 @@ export async function POST(request: Request) {
 
     const { data: lottery, error: lotteryError } = await supabase
       .from("lotteries")
-      .select("id, ticket_price, total_tickets, status")
+      .select(
+        "id, ticket_price, total_tickets, status, is_archived, max_tickets_per_order",
+      )
       .eq("id", lotteryId)
       .maybeSingle();
 
@@ -266,11 +280,20 @@ export async function POST(request: Request) {
         404,
       );
     }
-    if (!["open", "active"].includes(lottery.status.toLowerCase())) {
+    if (lottery.is_archived) {
       const cleanupNote = await cleanUpReceipt();
       return jsonNoStore(
         {
-          error: `This lottery is closed and cannot accept orders.${cleanupNote}`,
+          error: `ይህ ዕጣ ከአሁን በኋላ አይገኝም። (This lottery is no longer available.)${cleanupNote}`,
+        },
+        409,
+      );
+    }
+    if (lottery.status.toLowerCase() !== "open") {
+      const cleanupNote = await cleanUpReceipt();
+      return jsonNoStore(
+        {
+          error: `${lotteryUnavailableMessage(lottery.status)}${cleanupNote}`,
         },
         409,
       );
@@ -279,6 +302,18 @@ export async function POST(request: Request) {
       const cleanupNote = await cleanUpReceipt();
       return jsonNoStore(
         { error: `Invalid selected tickets.${cleanupNote}` },
+        400,
+      );
+    }
+
+    const maxTicketsPerOrder =
+      lottery.max_tickets_per_order ?? DEFAULT_MAX_TICKETS_PER_ORDER;
+    if (selectedTickets.length > maxTicketsPerOrder) {
+      const cleanupNote = await cleanUpReceipt();
+      return jsonNoStore(
+        {
+          error: `በአንድ ግዢ ቢበዛ ${maxTicketsPerOrder} ቲኬት መግዛት ይችላሉ። (You can purchase a maximum of ${maxTicketsPerOrder} tickets per order.)${cleanupNote}`,
+        },
         400,
       );
     }

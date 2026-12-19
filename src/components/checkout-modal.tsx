@@ -12,6 +12,7 @@ import {
 } from "@/lib/phone-auth";
 import { saveRecentPhone } from "@/lib/recent-phones";
 import { saveDevicePhone } from "@/lib/saved-phones";
+import { combineDrawDateTime } from "@/lib/lottery-display";
 import {
   getReceiptMimeType,
   RECEIPT_MAX_SIZE,
@@ -29,6 +30,7 @@ type CheckoutModalProps = {
   lotteryId: DatabaseId;
   lotteryTitle?: string;
   drawDate?: string;
+  drawTime?: string;
   onClose: () => void;
 };
 
@@ -179,14 +181,19 @@ function UploadIcon() {
   );
 }
 
-function daysUntilDrawAmharic(drawDate?: string) {
-  if (!drawDate) return null;
-  const time = new Date(drawDate).getTime();
+function daysUntilDrawAmharic(drawDate?: string, drawTime?: string) {
+  const source = combineDrawDateTime(drawDate ?? "", drawTime);
+  if (!source) return null;
+  const time = new Date(source).getTime();
   if (Number.isNaN(time)) return null;
-  const days = Math.ceil((time - Date.now()) / 86_400_000);
-  if (days > 0) return `${days} ቀን ቀረው`;
-  if (days === 0) return "ዛሬ ይወጣል";
-  return "ዕጣው ተዘግቷል";
+  const diff = time - Date.now();
+  if (diff <= 0) return "ዕጣው ተዘግቷል";
+  if (diff < 86_400_000) {
+    const hours = Math.floor(diff / 3_600_000);
+    const minutes = Math.floor((diff % 3_600_000) / 60_000);
+    return `${hours} ሰዓት ${minutes} ደቂቃ ቀረው`;
+  }
+  return `${Math.ceil(diff / 86_400_000)} ቀን ቀረው`;
 }
 
 async function prepareReceiptImage(file: File) {
@@ -272,6 +279,7 @@ export default function CheckoutModal({
   lotteryId,
   lotteryTitle,
   drawDate,
+  drawTime,
   onClose,
 }: CheckoutModalProps) {
   const router = useRouter();
@@ -288,7 +296,7 @@ export default function CheckoutModal({
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
-  const urgencyBadge = daysUntilDrawAmharic(drawDate);
+  const urgencyBadge = daysUntilDrawAmharic(drawDate, drawTime);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;

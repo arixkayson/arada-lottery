@@ -18,6 +18,22 @@ function formatTicketNumber(number: number) {
   return String(number);
 }
 
+// Clear Amharic reason why a lottery is currently not purchasable.
+function statusNoticeAmharic(status: string) {
+  switch (status.toLowerCase()) {
+    case "draft":
+      return "ይህ ዕጣ ገና አልተከፈተም። (This lottery is not open yet.)";
+    case "paused":
+      return "ይህ ዕጣ ለጊዜው ተቋርጧል። (This lottery is paused.)";
+    case "sold_out":
+      return "ይህ ዕጣ በሙሉ ተሽጧል። (This lottery is sold out.)";
+    case "completed":
+      return "ይህ ዕጣ ተጠናቋል። (This lottery is completed.)";
+    default:
+      return "ይህ ዕጣ ተዘግቷል። (This lottery is closed.)";
+  }
+}
+
 function ArrowLeftIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -119,6 +135,7 @@ export default function LotteryPicker({
   );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [statusNotice, setStatusNotice] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -126,6 +143,7 @@ export default function LotteryPicker({
     async function loadLottery() {
       setLoading(true);
       setLoadError("");
+      setStatusNotice("");
       const databaseId = /^\d+$/.test(lotteryId)
         ? Number(lotteryId)
         : lotteryId;
@@ -133,7 +151,7 @@ export default function LotteryPicker({
         supabase
           .from("lotteries")
           .select(
-            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, winning_ticket, is_featured, created_at",
+            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, is_featured, is_archived, live_url, max_tickets_per_order, created_at",
           )
           .eq("id", databaseId)
           .maybeSingle(),
@@ -147,21 +165,24 @@ export default function LotteryPicker({
       if (cancelled) return;
       const { data: lotteryData, error: lotteryError } = lotteryResult;
       if (lotteryError) {
-        setLoadError("Lottery details could not be loaded.");
+        setLoadError("የዕጣው ዝርዝር ሊጫን አልቻለም። (Lottery details could not be loaded.)");
         setLoading(false);
         return;
       }
       if (!lotteryData) {
-        setLoadError("Lottery not found.");
+        setLoadError("ዕጣው አልተገኘም። (Lottery not found.)");
         setLoading(false);
         return;
       }
-      if (!["active", "open"].includes(lotteryData.status.toLowerCase())) {
+      if (lotteryData.is_archived) {
         setLoadError(
-          "This lottery is closed and cannot accept ticket purchases.",
+          "ይህ ዕጣ ከአሁን በኋላ አይገኝም። (This lottery is no longer available.)",
         );
         setLoading(false);
         return;
+      }
+      if (lotteryData.status.toLowerCase() !== "open") {
+        setStatusNotice(statusNoticeAmharic(lotteryData.status));
       }
 
       const { data: tickets, error: ticketsError } = ticketsResult;
@@ -207,12 +228,24 @@ export default function LotteryPicker({
     [soldTicketNumbers, ticketNumbers],
   );
 
+  const isPurchasable =
+    !!lottery &&
+    !lottery.is_archived &&
+    lottery.status.toLowerCase() === "open";
+  const maxTicketsPerOrder = lottery?.max_tickets_per_order ?? null;
+  const reachedMaxTickets =
+    maxTicketsPerOrder !== null && selectedNumbers.length >= maxTicketsPerOrder;
+
   function toggleTicket(number: number) {
-    setSelectedNumbers((selected) =>
-      selected.includes(number)
-        ? selected.filter((selectedNumber) => selectedNumber !== number)
-        : [...selected, number].sort((a, b) => a - b),
-    );
+    setSelectedNumbers((selected) => {
+      if (selected.includes(number)) {
+        return selected.filter((selectedNumber) => selectedNumber !== number);
+      }
+      if (maxTicketsPerOrder !== null && selected.length >= maxTicketsPerOrder) {
+        return selected;
+      }
+      return [...selected, number].sort((a, b) => a - b);
+    });
   }
 
   if (loading) {
@@ -260,7 +293,11 @@ export default function LotteryPicker({
               </h1>
             </div>
             <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-2.5 py-1 text-[11px] font-bold text-white sm:text-xs">
-              {daysUntilDrawAmharic(lottery.draw_date)}
+              {daysUntilDrawAmharic(
+                lottery.draw_date,
+                lottery.draw_time,
+                lottery.status,
+              )}
             </span>
           </div>
 
@@ -296,7 +333,7 @@ export default function LotteryPicker({
                 ዕጣ የሚወጣው
               </p>
               <p className="text-xs font-bold text-white sm:text-sm">
-                {formatDrawDate(lottery.draw_date)}
+                {formatDrawDate(lottery.draw_date, lottery.draw_time)}
               </p>
             </div>
           </div>
@@ -304,7 +341,28 @@ export default function LotteryPicker({
           <p className="mt-1 text-center text-[11px] font-medium text-[#D1FAE5]">
             {availableTicketCount} ከ {ticketNumbers.length} ቁጥሮች ክፍት ናቸው
           </p>
+
+          {lottery.live_url && (
+            <a
+              href={lottery.live_url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 flex min-h-8 items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-white hover:text-[#064E3B] sm:text-xs"
+            >
+              <span aria-hidden="true" className="size-2 rounded-full bg-[#FACC15]" />
+              ቀጥታ ስርጭት ይመልከቱ (Watch live)
+            </a>
+          )}
         </section>
+
+        {statusNotice && (
+          <p
+            role="alert"
+            className="mb-2.5 rounded-2xl border border-[#FACC15]/40 bg-[#FFFBEB] px-4 py-3 text-center text-sm font-semibold text-[#92400E]"
+          >
+            {statusNotice}
+          </p>
+        )}
 
         {mode === "numbers" ? (
           <section
@@ -348,6 +406,20 @@ export default function LotteryPicker({
               </button>
             </div>
 
+            {maxTicketsPerOrder !== null && (
+              <p
+                className={`mb-3 rounded-xl px-3 py-2 text-center text-xs font-semibold ${
+                  reachedMaxTickets
+                    ? "bg-[#FEF3C7] text-[#92400E]"
+                    : "bg-[#F4F7F5] text-[#4B5563]"
+                }`}
+              >
+                በአንድ ግዢ ቢበዛ {maxTicketsPerOrder} ቲኬት መምረጥ ይችላሉ። (Max{" "}
+                {maxTicketsPerOrder} tickets per order.)
+                {reachedMaxTickets ? " ጣሪያው ላይ ደርሰዋል።" : ""}
+              </p>
+            )}
+
             {ticketNumbers.length > 0 ? (
               <div className="grid grid-cols-10 gap-1 sm:gap-1.5">
                 {ticketNumbers.map((number) => {
@@ -355,12 +427,16 @@ export default function LotteryPicker({
 
                   const isSold = soldTicketNumbers.has(ticketNumber);
                   const isSelected = selectedNumberSet.has(number);
+                  const blockedByLimit =
+                    reachedMaxTickets && !isSelected;
+                  const isDisabled =
+                    isSold || !isPurchasable || blockedByLimit;
 
                   return (
                     <button
                       key={number}
                       type="button"
-                      disabled={isSold}
+                      disabled={isDisabled}
                       aria-pressed={isSelected}
                       aria-label={`${ticketNumber}${
                         isSold ? ", sold" : isSelected ? ", selected" : ""
@@ -371,7 +447,9 @@ export default function LotteryPicker({
                           ? "cursor-not-allowed border-transparent bg-gray-100 text-gray-400"
                           : isSelected
                             ? "border-transparent bg-[#FACC15] font-bold text-gray-950 shadow-sm ring-1 ring-yellow-500/40"
-                            : "border-transparent bg-[#F0F4F2] font-semibold text-gray-800 hover:border-gray-300"
+                            : isDisabled
+                              ? "cursor-not-allowed border-transparent bg-[#F0F4F2] font-semibold text-gray-400"
+                              : "border-transparent bg-[#F0F4F2] font-semibold text-gray-800 hover:border-gray-300"
                       }`}
                     >
                       <span
@@ -534,6 +612,7 @@ export default function LotteryPicker({
           lotteryId={lottery.id}
           lotteryTitle={lottery.title}
           drawDate={lottery.draw_date}
+          drawTime={lottery.draw_time ?? undefined}
           onClose={() => setCheckoutOpen(false)}
         />
       )}

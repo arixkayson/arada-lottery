@@ -10,8 +10,12 @@ export type LotteryRow = {
   prefix: string;
   status: string;
   draw_date: string;
+  draw_time: string | null;
   winning_ticket: string | null;
+  live_url: string | null;
+  max_tickets_per_order: number | null;
   is_featured: boolean;
+  is_archived: boolean;
   created_at: string;
 };
 
@@ -27,6 +31,7 @@ export type OrderRow = {
   total_amount: number;
   agent_code: string | null;
   status: string;
+  rejection_reason: string | null;
   created_at: string;
 };
 

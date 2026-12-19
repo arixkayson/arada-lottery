@@ -7,6 +7,7 @@ import type { DatabaseId } from "../../../../../lib/database.types";
 type OrderActionBody = {
   action?: unknown;
   orderId?: unknown;
+  rejectionReason?: unknown;
 };
 
 function isDatabaseId(value: unknown): value is DatabaseId {
@@ -43,6 +44,12 @@ export async function POST(request: Request) {
 
   const orderStatus = body.action === "approve" ? "approved" : "rejected";
   const ticketStatus = body.action === "approve" ? "active" : "rejected";
+  const rejectionReason =
+    body.action === "reject"
+      ? typeof body.rejectionReason === "string"
+        ? body.rejectionReason.trim() || null
+        : null
+      : null;
 
   try {
     const supabase = createSupabaseAdminClient();
@@ -83,7 +90,7 @@ export async function POST(request: Request) {
 
     const { data: updatedOrder, error: orderError } = await supabase
       .from("orders")
-      .update({ status: orderStatus })
+      .update({ status: orderStatus, rejection_reason: rejectionReason })
       .eq("id", body.orderId)
       .eq("status", "pending")
       .select("id")

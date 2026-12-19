@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { FormEvent } from "react";
+import { maskEthiopianPhone } from "@/lib/phone-auth";
 import type {
   LotteryRow,
   OrderRow,
@@ -18,7 +19,20 @@ import type {
 type AdminTab = "orders" | "lotteries";
 type OrderFilter = "pending" | "approved" | "rejected" | "all";
 type Toast = { id: number; message: string; tone: "success" | "error" };
-type LotteryStatus = "open" | "closed" | "drawn";
+type LotteryStatus = "draft" | "open" | "paused" | "sold_out" | "completed";
+type LotteryStatusOption = { value: LotteryStatus; label: string };
+const LOTTERY_STATUS_OPTIONS: LotteryStatusOption[] = [
+  { value: "draft", label: "Draft" },
+  { value: "open", label: "Open" },
+  { value: "paused", label: "Paused" },
+  { value: "sold_out", label: "Sold out" },
+  { value: "completed", label: "Completed" },
+];
+const QUICK_REJECT_REASONS = [
+  "ክፍያው አልተገኘም",
+  "የደረሰኝ ቁጥር ተሳስቷል",
+  "ያልተሟላ ክፍያ",
+];
 type LotteryDraft = { status: LotteryStatus; winningTicket: string };
 type NewLotteryForm = {
   title: string;
@@ -27,6 +41,14 @@ type NewLotteryForm = {
   ticketPrice: string;
   totalTickets: string;
   drawDate: string;
+  drawTime: string;
+  liveUrl: string;
+  maxTicketsPerOrder: string;
+  status: LotteryStatus;
+};
+type EditLotteryForm = NewLotteryForm & {
+  prefix: string;
+  winningTicket: string;
 };
 
 type AdminOrderRecord = Pick<
@@ -42,6 +64,7 @@ type AdminOrderRecord = Pick<
   | "total_amount"
   | "agent_code"
   | "status"
+  | "rejection_reason"
   | "created_at"
 >;
 type AdminOrder = AdminOrderRecord & {
@@ -64,8 +87,12 @@ type AdminLottery = Pick<
   | "prefix"
   | "status"
   | "draw_date"
+  | "draw_time"
   | "winning_ticket"
+  | "live_url"
+  | "max_tickets_per_order"
   | "is_featured"
+  | "is_archived"
   | "created_at"
 > & {
   active_tickets: number;
@@ -84,6 +111,10 @@ const INITIAL_LOTTERY_FORM: NewLotteryForm = {
   ticketPrice: "",
   totalTickets: "",
   drawDate: "",
+  drawTime: "",
+  liveUrl: "",
+  maxTicketsPerOrder: "",
+  status: "open",
 };
 
 function getErrorMessage(error: unknown) {
@@ -98,10 +129,16 @@ function normalizeStatus(status: string) {
 
 function normalizeLotteryStatus(status: string): LotteryStatus {
   switch (normalizeStatus(status)) {
+    case "draft":
+      return "draft";
+    case "paused":
+      return "paused";
+    case "sold_out":
+      return "sold_out";
+    case "completed":
     case "closed":
-      return "closed";
     case "drawn":
-      return "drawn";
+      return "completed";
     default:
       return "open";
   }
@@ -138,13 +175,40 @@ function statusClasses(status: string) {
     case "open":
       return "bg-emerald-50 text-emerald-800";
     case "rejected":
-    case "closed":
       return "bg-rose-50 text-rose-700";
+    case "completed":
+    case "closed":
     case "drawn":
       return "bg-slate-100 text-slate-700";
+    case "sold_out":
+      return "bg-purple-50 text-purple-700";
+    case "paused":
+      return "bg-amber-50 text-amber-800";
+    case "draft":
+      return "bg-gray-100 text-gray-600";
     default:
       return "bg-amber-50 text-amber-800";
   }
+}
+
+function csvEscape(value: string) {
+  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+function downloadCsv(filename: string, rows: string[][]) {
+  const csv = rows.map((row) => row.map(csvEscape).join(",")).join("\r\n");
+  // Prefix a BOM so Excel renders the Amharic headers correctly.
+  const blob = new Blob([`\uFEFF${csv}`], {
+    type: "text/csv;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 function StatCard({
@@ -190,6 +254,13 @@ export default function AdminPage() {
   const [creatingLottery, setCreatingLottery] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<AdminOrder | null>(null);
+  const [editTarget, setEditTarget] = useState<AdminLottery | null>(null);
+  const [editForm, setEditForm] = useState<EditLotteryForm | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>(
+    {},
+  );
+  const [exportLotteryId, setExportLotteryId] = useState("");
   const toastSequence = useRef(0);
 
   const showToast = useCallback((message: string, tone: Toast["tone"]) => {
@@ -404,6 +475,7 @@ export default function AdminPage() {
   async function updateOrderStatus(
     order: AdminOrder,
     action: "approve" | "reject",
+    rejectionReason?: string,
   ) {
     const orderId = String(order.id);
     setBusyOrderId(orderId);
@@ -411,7 +483,11 @@ export default function AdminPage() {
       const response = await fetch("/api/admin/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId: order.id, action }),
+        body: JSON.stringify({
+          orderId: order.id,
+          action,
+          rejectionReason: action === "reject" ? rejectionReason ?? "" : null,
+        }),
       });
       const result = (await response.json()) as { error?: string };
       if (!response.ok) {
@@ -424,6 +500,13 @@ export default function AdminPage() {
           : `${order.order_ref} rejected and ticket numbers released.`,
         "success",
       );
+      if (action === "reject") {
+        setRejectReasons((reasons) => {
+          const next = { ...reasons };
+          delete next[orderId];
+          return next;
+        });
+      }
       await refreshDashboard(false);
     } catch (error) {
       showToast(getErrorMessage(error), "error");
@@ -458,15 +541,18 @@ export default function AdminPage() {
 
   async function saveLottery(lottery: AdminLottery) {
     const draft = draftFor(lottery);
-    if (draft.status === "drawn" && !draft.winningTicket.trim()) {
-      showToast("Enter the winning ticket before marking it drawn.", "error");
+    if (draft.status === "completed" && !draft.winningTicket.trim()) {
+      showToast(
+        "Enter the winning ticket before marking it completed.",
+        "error",
+      );
       return;
     }
 
     const id = String(lottery.id);
     setBusyLotteryId(id);
     try {
-      const action = draft.status === "drawn" ? "draw" : "update";
+      const action = draft.status === "completed" ? "draw" : "update";
       const response = await fetch("/api/admin/lotteries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -484,7 +570,7 @@ export default function AdminPage() {
 
       showToast(
         action === "draw"
-          ? `${lottery.title} drawn.`
+          ? `${lottery.title} drawn and completed.`
           : `${lottery.title} updated.`,
         "success",
       );
@@ -511,6 +597,9 @@ export default function AdminPage() {
     const secondPrize = newLottery.secondPrize.trim()
       ? Number(newLottery.secondPrize)
       : null;
+    const maxTicketsPerOrder = newLottery.maxTicketsPerOrder.trim()
+      ? Number(newLottery.maxTicketsPerOrder)
+      : null;
 
     if (
       !Number.isFinite(ticketPrice) ||
@@ -518,9 +607,14 @@ export default function AdminPage() {
       !Number.isInteger(totalTickets) ||
       totalTickets <= 0 ||
       (secondPrize !== null &&
-        (!Number.isFinite(secondPrize) || secondPrize < 0))
+        (!Number.isFinite(secondPrize) || secondPrize < 0)) ||
+      (maxTicketsPerOrder !== null &&
+        (!Number.isInteger(maxTicketsPerOrder) || maxTicketsPerOrder <= 0))
     ) {
-      showToast("Enter valid ticket, total, and second-prize amounts.", "error");
+      showToast(
+        "Enter valid ticket, total, second-prize, and per-order limit amounts.",
+        "error",
+      );
       return;
     }
 
@@ -537,6 +631,10 @@ export default function AdminPage() {
           ticketPrice,
           totalTickets,
           drawDate: newLottery.drawDate,
+          drawTime: newLottery.drawTime,
+          liveUrl: newLottery.liveUrl,
+          maxTicketsPerOrder,
+          status: newLottery.status,
         }),
       });
       const result = (await response.json()) as { error?: string };
@@ -545,7 +643,7 @@ export default function AdminPage() {
       }
 
       setNewLottery({ ...INITIAL_LOTTERY_FORM });
-      showToast("Lottery created and opened.", "success");
+      showToast("Lottery created.", "success");
       await refreshDashboard(false);
     } catch (error) {
       showToast(`Could not create lottery: ${getErrorMessage(error)}`, "error");
@@ -619,6 +717,194 @@ export default function AdminPage() {
     } finally {
       setBusyLotteryId(null);
     }
+  }
+
+  async function toggleArchive(lottery: AdminLottery) {
+    const id = String(lottery.id);
+    setBusyLotteryId(id);
+    try {
+      const response = await fetch("/api/admin/lotteries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "archive",
+          lotteryId: lottery.id,
+          isArchived: !lottery.is_archived,
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not update the archive state.");
+      }
+
+      showToast(
+        lottery.is_archived
+          ? `${lottery.title} restored.`
+          : `${lottery.title} archived and hidden from the homepage.`,
+        "success",
+      );
+      await refreshDashboard(false);
+    } catch (error) {
+      showToast(
+        `Could not update ${lottery.title}: ${getErrorMessage(error)}`,
+        "error",
+      );
+    } finally {
+      setBusyLotteryId(null);
+    }
+  }
+
+  function openEditLottery(lottery: AdminLottery) {
+    setEditTarget(lottery);
+    setEditForm({
+      title: lottery.title,
+      prizeTitle: lottery.prize_title ?? "",
+      secondPrize: lottery.second_prize === null ? "" : String(lottery.second_prize),
+      ticketPrice: String(lottery.ticket_price),
+      totalTickets: String(lottery.total_tickets),
+      prefix: lottery.prefix ?? "",
+      drawDate: lottery.draw_date,
+      drawTime: lottery.draw_time ?? "",
+      liveUrl: lottery.live_url ?? "",
+      maxTicketsPerOrder:
+        lottery.max_tickets_per_order === null
+          ? ""
+          : String(lottery.max_tickets_per_order),
+      status: normalizeLotteryStatus(lottery.status),
+      winningTicket: lottery.winning_ticket ?? "",
+    });
+  }
+
+  function updateEditForm<Field extends keyof EditLotteryForm>(
+    field: Field,
+    value: EditLotteryForm[Field],
+  ) {
+    setEditForm((form) => (form ? { ...form, [field]: value } : form));
+  }
+
+  async function saveEditedLottery() {
+    if (!editTarget || !editForm) return;
+    const ticketPrice = Number(editForm.ticketPrice);
+    const totalTickets = Number(editForm.totalTickets);
+    const secondPrize = editForm.secondPrize.trim()
+      ? Number(editForm.secondPrize)
+      : null;
+    const maxTicketsPerOrder = editForm.maxTicketsPerOrder.trim()
+      ? Number(editForm.maxTicketsPerOrder)
+      : null;
+
+    if (
+      !editForm.title.trim() ||
+      !editForm.prizeTitle.trim() ||
+      !editForm.drawDate.trim() ||
+      !Number.isFinite(ticketPrice) ||
+      ticketPrice <= 0 ||
+      !Number.isInteger(totalTickets) ||
+      totalTickets <= 0 ||
+      (secondPrize !== null &&
+        (!Number.isFinite(secondPrize) || secondPrize < 0)) ||
+      (maxTicketsPerOrder !== null &&
+        (!Number.isInteger(maxTicketsPerOrder) || maxTicketsPerOrder <= 0))
+    ) {
+      showToast("Enter valid lottery details before saving.", "error");
+      return;
+    }
+    if (totalTickets < editTarget.active_tickets + editTarget.pending_tickets) {
+      showToast(
+        `Total tickets cannot be lower than the ${editTarget.active_tickets + editTarget.pending_tickets} already sold or pending.`,
+        "error",
+      );
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const response = await fetch("/api/admin/lotteries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update",
+          lotteryId: editTarget.id,
+          title: editForm.title,
+          prizeTitle: editForm.prizeTitle,
+          secondPrize,
+          ticketPrice,
+          totalTickets,
+          prefix: editForm.prefix,
+          drawDate: editForm.drawDate,
+          drawTime: editForm.drawTime,
+          liveUrl: editForm.liveUrl,
+          maxTicketsPerOrder,
+          status: editForm.status,
+          winningTicket: editForm.winningTicket,
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not update lottery.");
+      }
+      showToast(`${editForm.title} updated.`, "success");
+      setEditTarget(null);
+      setEditForm(null);
+      await refreshDashboard(false);
+    } catch (error) {
+      showToast(`Could not update lottery: ${getErrorMessage(error)}`, "error");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  function exportLotteryCsv(kind: "admin" | "public") {
+    const lottery = lotteries.find(
+      (item) => String(item.id) === exportLotteryId,
+    );
+    if (!lottery) {
+      showToast("Select a lottery to export.", "error");
+      return;
+    }
+    const acceptedOrders = orders.filter(
+      (order) =>
+        String(order.lottery_id) === String(lottery.id) &&
+        normalizeStatus(order.status) === "approved",
+    );
+    if (acceptedOrders.length === 0) {
+      showToast("No accepted orders to export for that lottery.", "error");
+      return;
+    }
+
+    const header =
+      kind === "admin"
+        ? ["Ticket numbers", "Order ref", "Phone", "Amount", "Created"]
+        : ["Ticket numbers", "Order ref", "Phone (masked)"];
+    const rows: string[][] = [header];
+    for (const order of acceptedOrders) {
+      const tickets = order.ticket_numbers.join(" ");
+      if (kind === "admin") {
+        rows.push([
+          tickets,
+          order.order_ref,
+          order.customer_phone,
+          String(order.total_amount),
+          order.created_at,
+        ]);
+      } else {
+        rows.push([
+          tickets,
+          order.order_ref,
+          maskEthiopianPhone(order.customer_phone),
+        ]);
+      }
+    }
+
+    const safeTitle = lottery.title.replace(/[^\w-]+/g, "-").toLowerCase();
+    const filename = `${safeTitle}-${kind === "admin" ? "admin" : "participants"}.csv`;
+    downloadCsv(filename, rows);
+    showToast(
+      kind === "admin"
+        ? `Exported ${acceptedOrders.length} accepted orders (admin).`
+        : `Exported ${acceptedOrders.length} participants (masked).`,
+      "success",
+    );
   }
 
   if (authState === "checking") {
@@ -782,6 +1068,87 @@ export default function AdminPage() {
             role="tabpanel"
             className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5"
           >
+            <div className="mb-4 grid gap-3 border-b border-gray-100 pb-4 lg:grid-cols-[2fr_1fr]">
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {lotteries.length === 0 ? (
+                  <p className="rounded-xl bg-gray-50 px-3 py-2 text-xs text-gray-500">
+                    No lotteries yet.
+                  </p>
+                ) : (
+                  lotteries.map((lottery) => {
+                    const sold = lottery.active_tickets;
+                    const remaining = Math.max(
+                      lottery.total_tickets -
+                        lottery.active_tickets -
+                        lottery.pending_tickets,
+                      0,
+                    );
+                    return (
+                      <article
+                        key={String(lottery.id)}
+                        className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2"
+                      >
+                        <p className="truncate text-xs font-semibold text-gray-700">
+                          {lottery.title}
+                        </p>
+                        <p className="mt-1 text-xs text-gray-500">
+                          <span className="font-semibold text-emerald-700">
+                            {sold}
+                          </span>{" "}
+                          / {lottery.total_tickets} sold ·{" "}
+                          <span className="font-semibold text-gray-800">
+                            {remaining}
+                          </span>{" "}
+                          left
+                        </p>
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="rounded-xl border border-gray-200 p-3">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Export accepted orders (CSV)
+                  </span>
+                  <select
+                    value={exportLotteryId}
+                    onChange={(event) => setExportLotteryId(event.target.value)}
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  >
+                    <option value="">Select a lottery...</option>
+                    {lotteries.map((lottery) => (
+                      <option
+                        key={String(lottery.id)}
+                        value={String(lottery.id)}
+                      >
+                        {lottery.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={!exportLotteryId}
+                    onClick={() => exportLotteryCsv("admin")}
+                    className="min-h-9 flex-1 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    Admin CSV
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!exportLotteryId}
+                    onClick={() => exportLotteryCsv("public")}
+                    className="min-h-9 flex-1 rounded-lg border border-emerald-600 px-3 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-50"
+                  >
+                    Public Participants CSV
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div
                 aria-label="Filter orders by status"
@@ -952,27 +1319,69 @@ export default function AdminPage() {
                       )}
 
                       {pending && (
-                        <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void updateOrderStatus(order, "reject")
-                            }
-                            className="min-h-10 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60"
-                          >
-                            {busy ? "Updating..." : "Reject"}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void updateOrderStatus(order, "approve")
-                            }
-                            className="min-h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                          >
-                            {busy ? "Updating..." : "Approve"}
-                          </button>
+                        <div className="mt-4 space-y-3 border-t border-gray-100 pt-4">
+                          <div>
+                            <label className="block">
+                              <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                                Rejection reason (optional)
+                              </span>
+                              <input
+                                type="text"
+                                value={rejectReasons[String(order.id)] ?? ""}
+                                onChange={(event) =>
+                                  setRejectReasons((reasons) => ({
+                                    ...reasons,
+                                    [String(order.id)]: event.target.value,
+                                  }))
+                                }
+                                placeholder="Reason shown to the customer if rejected"
+                                className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm text-gray-800 outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                              />
+                            </label>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {QUICK_REJECT_REASONS.map((reason) => (
+                                <button
+                                  key={reason}
+                                  type="button"
+                                  onClick={() =>
+                                    setRejectReasons((reasons) => ({
+                                      ...reasons,
+                                      [String(order.id)]: reason,
+                                    }))
+                                  }
+                                  className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                                >
+                                  {reason}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void updateOrderStatus(
+                                  order,
+                                  "reject",
+                                  rejectReasons[String(order.id)],
+                                )
+                              }
+                              className="min-h-10 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60"
+                            >
+                              {busy ? "Updating..." : "Reject"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void updateOrderStatus(order, "approve")
+                              }
+                              className="min-h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              {busy ? "Updating..." : "Approve"}
+                            </button>
+                          </div>
                         </div>
                       )}
                     </article>
@@ -1029,6 +1438,31 @@ export default function AdminPage() {
                                 ? "★ Featured on homepage"
                                 : "☆ Feature on homepage"}
                             </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => openEditLottery(lottery)}
+                              className="min-h-8 rounded-full bg-white px-3 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-50 disabled:opacity-60"
+                            >
+                              አርትዕ (Edit)
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void toggleArchive(lottery)}
+                              className={`min-h-8 rounded-full px-3 text-xs font-semibold transition disabled:opacity-60 ${
+                                lottery.is_archived
+                                  ? "bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-50"
+                                  : "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-gray-200"
+                              }`}
+                            >
+                              {lottery.is_archived ? "Unarchive" : "Archive"}
+                            </button>
+                            {lottery.is_archived && (
+                              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">
+                                Archived
+                              </span>
+                            )}
                             <span
                               className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClasses(lottery.status)}`}
                             >
@@ -1058,24 +1492,22 @@ export default function AdminPage() {
                             <select
                               value={draft.status}
                               onChange={(event) => {
-                                const status = event.target.value;
+                                const status = event.target.value as LotteryStatus;
                                 if (
-                                  status === "open" ||
-                                  status === "closed" ||
-                                  status === "drawn"
+                                  LOTTERY_STATUS_OPTIONS.some(
+                                    (option) => option.value === status,
+                                  )
                                 ) {
-                                  updateLotteryDraft(
-                                    lottery,
-                                    "status",
-                                    status,
-                                  );
+                                  updateLotteryDraft(lottery, "status", status);
                                 }
                               }}
                               className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                             >
-                              <option value="open">Open</option>
-                              <option value="closed">Closed</option>
-                              <option value="drawn">Drawn</option>
+                              {LOTTERY_STATUS_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
                             </select>
                           </label>
                           <label className="block">
@@ -1104,7 +1536,7 @@ export default function AdminPage() {
                           >
                             {busy
                               ? "Saving..."
-                              : draft.status === "drawn"
+                              : draft.status === "completed"
                                 ? "Draw Lottery"
                                 : "Save"}
                           </button>
@@ -1237,6 +1669,79 @@ export default function AdminPage() {
                     className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   />
                 </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Draw time (optional)
+                  </span>
+                  <input
+                    type="time"
+                    value={newLottery.drawTime}
+                    onChange={(event) =>
+                      setNewLottery((form) => ({
+                        ...form,
+                        drawTime: event.target.value,
+                      }))
+                    }
+                    className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Live link (optional)
+                  </span>
+                  <input
+                    type="url"
+                    placeholder="https://t.me/... or https://tiktok.com/..."
+                    value={newLottery.liveUrl}
+                    onChange={(event) =>
+                      setNewLottery((form) => ({
+                        ...form,
+                        liveUrl: event.target.value,
+                      }))
+                    }
+                    className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Max tickets per order (optional)
+                  </span>
+                  <input
+                    min="1"
+                    step="1"
+                    type="number"
+                    placeholder="Defaults to 10"
+                    value={newLottery.maxTicketsPerOrder}
+                    onChange={(event) =>
+                      setNewLottery((form) => ({
+                        ...form,
+                        maxTicketsPerOrder: event.target.value,
+                      }))
+                    }
+                    className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Status
+                  </span>
+                  <select
+                    value={newLottery.status}
+                    onChange={(event) =>
+                      setNewLottery((form) => ({
+                        ...form,
+                        status: event.target.value as LotteryStatus,
+                      }))
+                    }
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  >
+                    {LOTTERY_STATUS_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div className="flex items-end sm:col-span-2 lg:col-span-3">
                   <button
                     type="submit"
@@ -1251,6 +1756,253 @@ export default function AdminPage() {
           </div>
         )}
       </main>
+
+      {editTarget && editForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setEditTarget(null);
+              setEditForm(null);
+            }
+          }}
+        >
+          <section
+            aria-labelledby="edit-lottery-heading"
+            aria-modal="true"
+            className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-5"
+            role="dialog"
+          >
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2
+                  id="edit-lottery-heading"
+                  className="text-lg font-semibold text-gray-900"
+                >
+                  አርትዕ (Edit lottery)
+                </h2>
+                <p className="truncate text-xs text-gray-500">
+                  {editForm.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close edit lottery"
+                onClick={() => {
+                  setEditTarget(null);
+                  setEditForm(null);
+                }}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100"
+              >
+                ×
+              </button>
+            </div>
+
+            <p className="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500">
+              {editTarget.active_tickets + editTarget.pending_tickets} tickets
+              already sold or pending. Total tickets cannot go below this.
+            </p>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Title / round name
+                </span>
+                <input
+                  required
+                  value={editForm.title}
+                  onChange={(event) =>
+                    updateEditForm("title", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Prize title
+                </span>
+                <input
+                  required
+                  value={editForm.prizeTitle}
+                  onChange={(event) =>
+                    updateEditForm("prizeTitle", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Second prize (ETB)
+                </span>
+                <input
+                  min="0"
+                  step="any"
+                  type="number"
+                  value={editForm.secondPrize}
+                  onChange={(event) =>
+                    updateEditForm("secondPrize", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Ticket price (ETB)
+                </span>
+                <input
+                  required
+                  min="0.01"
+                  step="any"
+                  type="number"
+                  value={editForm.ticketPrice}
+                  onChange={(event) =>
+                    updateEditForm("ticketPrice", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Total tickets
+                </span>
+                <input
+                  required
+                  min="1"
+                  step="1"
+                  type="number"
+                  value={editForm.totalTickets}
+                  onChange={(event) =>
+                    updateEditForm("totalTickets", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Prefix
+                </span>
+                <input
+                  value={editForm.prefix}
+                  onChange={(event) =>
+                    updateEditForm("prefix", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Draw date
+                </span>
+                <input
+                  required
+                  type="date"
+                  value={editForm.drawDate}
+                  onChange={(event) =>
+                    updateEditForm("drawDate", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Draw time (optional)
+                </span>
+                <input
+                  type="time"
+                  value={editForm.drawTime}
+                  onChange={(event) =>
+                    updateEditForm("drawTime", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Live link (optional)
+                </span>
+                <input
+                  type="url"
+                  placeholder="https://t.me/... or https://tiktok.com/..."
+                  value={editForm.liveUrl}
+                  onChange={(event) =>
+                    updateEditForm("liveUrl", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Max tickets per order (optional)
+                </span>
+                <input
+                  min="1"
+                  step="1"
+                  type="number"
+                  placeholder="Defaults to 10"
+                  value={editForm.maxTicketsPerOrder}
+                  onChange={(event) =>
+                    updateEditForm("maxTicketsPerOrder", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Status
+                </span>
+                <select
+                  value={editForm.status}
+                  onChange={(event) =>
+                    updateEditForm("status", event.target.value as LotteryStatus)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                >
+                  {LOTTERY_STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Winning ticket
+                </span>
+                <input
+                  value={editForm.winningTicket}
+                  onChange={(event) =>
+                    updateEditForm("winningTicket", event.target.value)
+                  }
+                  placeholder="e.g. 34"
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 font-mono text-sm text-gray-800 outline-none placeholder:font-sans placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => {
+                  setEditTarget(null);
+                  setEditForm(null);
+                }}
+                className="min-h-11 rounded-xl border border-gray-200 px-5 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => void saveEditedLottery()}
+                className="min-h-11 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {savingEdit ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {receiptOrder?.receipt_url && (
         <div

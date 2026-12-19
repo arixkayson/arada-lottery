@@ -19,7 +19,9 @@ type HomeLottery = Pick<
   | "total_tickets"
   | "status"
   | "draw_date"
+  | "draw_time"
   | "is_featured"
+  | "is_archived"
   | "created_at"
 >;
 
@@ -46,7 +48,7 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   const { data: lotteryData, error: lotteryError } = await supabase
     .from("lotteries")
     .select(
-      "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, winning_ticket, is_featured, created_at",
+      "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, is_featured, is_archived, created_at",
     )
     .order("created_at", { ascending: false });
 
@@ -59,8 +61,10 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   }
 
   const allLotteries = (lotteryData ?? []) as HomeLottery[];
-  const activeLotteries = allLotteries.filter((lottery) =>
-    ["active", "open"].includes(lottery.status.toLowerCase()),
+  const activeLotteries = allLotteries.filter(
+    (lottery) =>
+      !lottery.is_archived &&
+      ["active", "open"].includes(lottery.status.toLowerCase()),
   );
 
   const counts: Record<string, number> = {};
@@ -105,7 +109,11 @@ function FeaturedLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: 
           <span className="truncate">{lottery.title}</span>
         </span>
         <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
-          {daysUntilDrawAmharic(lottery.draw_date)}
+          {daysUntilDrawAmharic(
+            lottery.draw_date,
+            lottery.draw_time,
+            lottery.status,
+          )}
         </span>
       </div>
 
@@ -130,7 +138,7 @@ function FeaturedLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: 
         <div className="text-right">
           <p className="text-xs font-medium text-[#A7F3D0]">ዕጣ የሚወጣው</p>
           <p className="mt-1 text-base font-bold text-white sm:text-lg">
-            {formatDrawDate(lottery.draw_date)}
+            {formatDrawDate(lottery.draw_date, lottery.draw_time)}
           </p>
         </div>
       </div>
@@ -166,7 +174,7 @@ function SecondaryLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken:
           <span className="truncate">{lottery.title}</span>
         </span>
         <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#6B7280]">
-          {formatDrawDate(lottery.draw_date)}
+          {formatDrawDate(lottery.draw_date, lottery.draw_time)}
         </span>
       </div>
 
