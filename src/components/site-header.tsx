@@ -83,9 +83,9 @@ export default function SiteHeader() {
     <header className="sticky top-0 z-30 border-b border-[#064E3B]/10 bg-[#EBF1EE]/95 backdrop-blur">
       <nav
         aria-label="Main navigation"
-        className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6"
+        className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:px-6"
       >
-        <Link href="/" className="flex items-center gap-2.5">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5">
           <span className="flex size-10 items-center justify-center rounded-xl bg-[#064E3B] shadow-sm">
             <TrophyIcon className="size-5 text-[#FACC15]" />
           </span>
@@ -114,10 +114,10 @@ export default function SiteHeader() {
 
           <Link
             href="/my-tickets"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-3.5 py-2 text-xs font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:text-sm"
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:px-3.5 sm:text-sm"
           >
-            <TicketIcon className="size-4 text-[#0B6B46] group-hover:text-white" />
-            <span>የእኔ ቲኬቶች</span>
+            <TicketIcon className="size-4 shrink-0 text-[#0B6B46]" />
+            <span className="whitespace-nowrap">የእኔ ቲኬቶች</span>
           </Link>
 
           <div className="hidden items-center gap-2.5 md:flex">

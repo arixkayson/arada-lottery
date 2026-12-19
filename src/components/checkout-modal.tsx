@@ -79,11 +79,11 @@ function ArrowLeftIcon() {
   );
 }
 
-function TicketIcon() {
+function TicketIcon({ className = "size-4" }: { className?: string }) {
   return (
     <svg
       aria-hidden="true"
-      className="size-4"
+      className={className}
       fill="none"
       viewBox="0 0 24 24"
     >
@@ -611,8 +611,8 @@ export default function CheckoutModal({
         className="flex min-h-full flex-col"
       >
         <header className="sticky top-0 z-10 border-b border-[#064E3B]/10 bg-white/95 backdrop-blur">
-          <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-2.5">
+          <div className="mx-auto flex min-w-0 max-w-2xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
                 aria-label="Back to ticket selection"
@@ -634,10 +634,10 @@ export default function CheckoutModal({
 
             <Link
               href="/my-tickets"
-              className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#EBF1EE]/70 px-2.5 py-1 text-[11px] font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:px-3 sm:text-xs"
+              className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#EBF1EE]/70 px-3 py-1.5 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white"
             >
-              <TicketIcon />
-              <span>የእኔ ቲኬቶች</span>
+              <TicketIcon className="size-4 shrink-0" />
+              <span className="whitespace-nowrap">የእኔ ቲኬቶች</span>
             </Link>
           </div>
         </header>

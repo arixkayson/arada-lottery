@@ -136,7 +136,7 @@ function SiteFooterContent({
         </Link>
         <Link
           href="/my-tickets"
-          className="font-medium text-[#A7F3D0] transition hover:text-[#FACC15]"
+          className="whitespace-nowrap font-medium text-[#A7F3D0] transition hover:text-[#FACC15]"
         >
           የእኔ ቲኬቶች
         </Link>
