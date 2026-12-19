@@ -563,7 +563,7 @@ export default function CheckoutModal({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-2xl flex-1 space-y-3 px-3 py-4 pb-8 sm:space-y-5 sm:px-6 sm:py-6 sm:pb-12">
+        <main className="mx-auto w-full max-w-2xl flex-1 space-y-2.5 px-3 py-3 pb-8 sm:space-y-4 sm:px-6 sm:py-5 sm:pb-12">
           <h1
             id="checkout-heading"
             className="text-xl font-extrabold tracking-tight text-[#111827] sm:text-3xl"
@@ -622,7 +622,7 @@ export default function CheckoutModal({
             </div>
           </section>
 
-          <form onSubmit={confirmPayment} className="space-y-1.5 sm:space-y-5">
+          <form onSubmit={confirmPayment} className="space-y-2.5 sm:space-y-4">
             {/* Customer Info Card */}
             <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
               <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
@@ -710,7 +710,7 @@ export default function CheckoutModal({
                             setCopyError("");
                           }
                         }}
-                        className={`relative flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border-2 p-2.5 transition sm:p-4 ${
+                                                className={`relative flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border-2 p-2 transition sm:p-3 ${
                           isActive
                             ? "border-[#0B6B46] bg-[#D1FAE5]/25 shadow-xs"
                             : "border-[#064E3B]/10 bg-[#F9FBFA] hover:border-[#0B6B46]/40"
@@ -719,34 +719,34 @@ export default function CheckoutModal({
                         {isActive && (
                           <span
                             aria-label="Selected"
-                            className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-[#0B6B46] shadow-xs sm:top-3 sm:right-3 sm:size-6"
+                            className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-[#0B6B46] shadow-xs sm:top-2 sm:right-2 sm:size-5"
                           >
                             <CheckIcon />
                           </span>
                         )}
 
-                        <div className="flex min-w-0 items-center gap-2 pr-5 sm:gap-3 sm:pr-7">
-                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white p-1 ring-1 ring-black/5 sm:size-10 sm:rounded-xl sm:p-1.5">
+                        <div className="flex min-w-0 items-center gap-2 pr-4 sm:gap-2.5 sm:pr-6">
+                          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white p-1 ring-1 ring-black/5 sm:size-8 sm:rounded-lg sm:p-1">
                             <Image
                               src={option.logo}
                               alt={`${option.title} logo`}
-                              width={28}
-                              height={28}
-                              className="size-6 object-contain sm:size-7"
+                              width={24}
+                              height={24}
+                              className="size-5 object-contain sm:size-6"
                             />
                           </span>
                           <div className="min-w-0">
-                            <p className="line-clamp-2 text-[11px] leading-tight font-extrabold text-[#111827] sm:text-sm">
+                            <p className="line-clamp-2 text-[10px] leading-tight font-extrabold text-[#111827] sm:text-xs">
                               {option.title}
                             </p>
-                            <p className="truncate text-[9px] leading-tight font-medium text-[#6B7280] sm:text-[11px]">
+                            <p className="truncate text-[8px] leading-tight font-medium text-[#6B7280] sm:text-[10px]">
                               {option.accountName}
                             </p>
                           </div>
                         </div>
 
-                        <div className="mt-2 flex min-w-0 flex-col items-stretch gap-1.5 border-t border-[#064E3B]/10 pt-2 sm:mt-3 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:pt-3">
-                          <p className="break-all font-mono text-[10px] leading-tight font-bold tracking-wide text-[#064E3B] sm:text-sm">
+                        <div className="mt-1.5 flex min-w-0 flex-col items-stretch gap-1 border-t border-[#064E3B]/10 pt-1.5 sm:mt-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:pt-2">
+                          <p className="break-all font-mono text-[9px] leading-tight font-bold tracking-wide text-[#064E3B] sm:text-xs">
                             {option.destination}
                           </p>
                           <button
@@ -756,7 +756,7 @@ export default function CheckoutModal({
                               event.stopPropagation();
                               void copyDestination(method);
                             }}
-                            className="min-h-7 shrink-0 rounded-lg border border-[#0B6B46]/30 bg-white px-1.5 py-1 text-[10px] leading-tight font-bold text-[#0B6B46] transition hover:bg-[#0B6B46] hover:text-white sm:min-h-0 sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-xs"
+                            className="min-h-6 shrink-0 rounded-lg border border-[#0B6B46]/30 bg-white px-1.5 py-0.5 text-[9px] leading-tight font-bold text-[#0B6B46] transition hover:bg-[#0B6B46] hover:text-white sm:min-h-0 sm:rounded-lg sm:px-2 sm:py-1 sm:text-[10px]"
                           >
                             {isCopied ? "ተቀድቷል ✓" : "ኮፒ አድርግ"}
                           </button>
@@ -778,20 +778,37 @@ export default function CheckoutModal({
               </p>
 
               <div className="mt-3 sm:mt-4">
-                <label className="block">
+                                <label className="block">
                   <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
                     የግብይት መለያ ቁጥር (Transaction Reference / Receipt ID)
                   </span>
-                  <input
-                    type="text"
-                    name="transaction_reference"
-                    placeholder="ለምሳሌ: FT26123... / 8A4B..."
-                    value={reference}
-                    onChange={(event) => setReference(event.target.value)}
-                    disabled={submitting}
-                    required
-                    className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3 font-mono text-sm font-medium text-[#111827] outline-none transition placeholder:font-sans placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:px-4"
-                  />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      name="transaction_reference"
+                      placeholder="ለምሳሌ: FT26123... / 8A4B..."
+                      value={reference}
+                      onChange={(event) => setReference(event.target.value)}
+                      disabled={submitting}
+                      required
+                      className="h-10 w-full rounded-xl border-2 border-emerald-600/30 bg-white px-3 font-mono text-sm font-medium text-[#111827] shadow-sm outline-none transition placeholder:font-sans placeholder:text-[#6B7280]/70 focus:border-emerald-700 focus:ring-2 focus:ring-emerald-600/15 sm:h-12 sm:px-4"
+                    />
+                    <div className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
+                      <svg
+                        className="size-4 text-emerald-600/50"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                        />
+                      </svg>
+                    </div>
+                  </div>
                 </label>
               </div>
 
@@ -800,7 +817,7 @@ export default function CheckoutModal({
                   የክፍያ ደረሰኝ (Screenshot){" "}
                   <span className="font-normal text-[#6B7280]">(Optional)</span>
                 </p>
-                <p className="mb-2 text-xs leading-snug font-medium text-red-600 sm:text-sm">
+                                <p className="mb-2 inline-block rounded-md bg-red-50 px-2 py-1 text-[11px] leading-snug font-medium text-red-600">
                   * እባክዎን የክፍያ ደረሰኙን (Screenshot) እዚህ ያስገቡ (ግዴታ)
                 </p>
                 <input

@@ -320,7 +320,7 @@ export default function LotteryPicker({
               >
                 ቁጥር ይምረጡ
               </h2>
-              <button
+                            <button
                 type="button"
                 onClick={() => setMode("prizes")}
                 className="inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-4 py-1.5 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
@@ -328,6 +328,25 @@ export default function LotteryPicker({
                 <TrophyIcon className="size-4" />
                 ሽልማቶች
               </button>
+            </div>
+
+            <div className="mb-3.5 flex items-center gap-3 text-[11px] font-medium text-gray-600">
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-gray-300" />
+                <span>ክፍት</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-[#064E3B]" />
+                <span>የተመረጠ</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <div className="relative size-2 overflow-hidden rounded-full bg-gray-300">
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="h-[1px] w-full rotate-45 bg-gray-500" />
+                  </div>
+                </div>
+                <span>የተያዘ</span>
+              </div>
             </div>
 
             {ticketNumbers.length > 0 ? (
