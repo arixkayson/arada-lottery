@@ -16,6 +16,7 @@ type LotteryActionBody = {
   drawDate?: unknown;
   status?: unknown;
   winningTicket?: unknown;
+  featured?: unknown;
 };
 
 function isDatabaseId(value: unknown): value is DatabaseId {
@@ -94,7 +95,6 @@ export async function POST(request: Request) {
       if (
         !isNonEmptyString(body.title) ||
         !isNonEmptyString(body.prizeTitle) ||
-        !isNonEmptyString(body.prefix) ||
         !isNonEmptyString(body.drawDate) ||
         !Number.isFinite(ticketPrice) ||
         typeof ticketPrice !== "number" ||
@@ -121,10 +121,11 @@ export async function POST(request: Request) {
         second_prize: secondPrize,
         ticket_price: ticketPrice,
         total_tickets: totalTickets,
-        prefix: body.prefix.trim(),
+        prefix: isNonEmptyString(body.prefix) ? body.prefix.trim() : "",
         draw_date: body.drawDate,
         status: "open",
         winning_ticket: null,
+        is_featured: false,
       });
       if (error) return jsonNoStore({ error: error.message }, 500);
       return jsonNoStore({ ok: true }, 201);
@@ -132,9 +133,35 @@ export async function POST(request: Request) {
 
     if (
       !isDatabaseId(body.lotteryId) ||
-      (body.action !== "update" && body.action !== "draw")
+      (body.action !== "update" &&
+        body.action !== "draw" &&
+        body.action !== "feature")
     ) {
       return jsonNoStore({ error: "Invalid lottery action." }, 400);
+    }
+
+    if (body.action === "feature") {
+      if (typeof body.featured !== "boolean") {
+        return jsonNoStore({ error: "Invalid feature flag." }, 400);
+      }
+
+      if (body.featured) {
+        const { error: clearError } = await supabase
+          .from("lotteries")
+          .update({ is_featured: false })
+          .neq("id", body.lotteryId);
+        if (clearError) return jsonNoStore({ error: clearError.message }, 500);
+      }
+
+      const { data, error } = await supabase
+        .from("lotteries")
+        .update({ is_featured: body.featured })
+        .eq("id", body.lotteryId)
+        .select("id, is_featured")
+        .maybeSingle();
+      if (error) return jsonNoStore({ error: error.message }, 500);
+      if (!data) return jsonNoStore({ error: "Lottery not found." }, 404);
+      return jsonNoStore({ ok: true, is_featured: data.is_featured });
     }
 
     if (body.action === "draw") {

@@ -11,6 +11,7 @@ export type LotteryRow = {
   status: string;
   draw_date: string;
   winning_ticket: string | null;
+  is_featured: boolean;
   created_at: string;
 };
 

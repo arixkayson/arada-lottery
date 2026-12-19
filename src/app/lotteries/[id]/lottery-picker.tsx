@@ -14,10 +14,8 @@ import type { LotteryRow } from "../../../../lib/database.types";
 
 type ViewMode = "numbers" | "prizes";
 
-function formatTicketNumber(number: number, prefix: string) {
-  const cleanPrefix = prefix.trim() || "R1";
-  const separator = cleanPrefix.endsWith("-") ? "" : "-";
-  return `${cleanPrefix}${separator}${String(number).padStart(3, "0")}`;
+function formatTicketNumber(number: number) {
+  return String(number);
 }
 
 function ArrowLeftIcon({ className }: { className?: string }) {
@@ -135,7 +133,7 @@ export default function LotteryPicker({
         supabase
           .from("lotteries")
           .select(
-            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, winning_ticket, created_at",
+            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, winning_ticket, is_featured, created_at",
           )
           .eq("id", databaseId)
           .maybeSingle(),
@@ -204,13 +202,11 @@ export default function LotteryPicker({
   const availableTicketCount = useMemo(
     () =>
       ticketNumbers.filter(
-        (number) =>
-          !soldTicketNumbers.has(
-            formatTicketNumber(number, lottery?.prefix ?? ""),
-          ),
+        (number) => !soldTicketNumbers.has(formatTicketNumber(number)),
       ).length,
-    [lottery?.prefix, soldTicketNumbers, ticketNumbers],
+    [soldTicketNumbers, ticketNumbers],
   );
+
   function toggleTicket(number: number) {
     setSelectedNumbers((selected) =>
       selected.includes(number)
@@ -320,7 +316,7 @@ export default function LotteryPicker({
               >
                 ቁጥር ይምረጡ
               </h2>
-                            <button
+              <button
                 type="button"
                 onClick={() => setMode("prizes")}
                 className="inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-4 py-1.5 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
@@ -352,10 +348,8 @@ export default function LotteryPicker({
             {ticketNumbers.length > 0 ? (
               <div className="grid grid-cols-10 gap-1 sm:gap-1.5">
                 {ticketNumbers.map((number) => {
-                  const ticketNumber = formatTicketNumber(
-                    number,
-                    lottery.prefix,
-                  );
+                  const ticketNumber = formatTicketNumber(number);
+
                   const isSold = soldTicketNumbers.has(ticketNumber);
                   const isSelected = selectedNumberSet.has(number);
 
@@ -382,7 +376,7 @@ export default function LotteryPicker({
                           isSold ? "line-through" : ""
                         }`}
                       >
-                        {String(number).padStart(2, "0")}
+                        {ticketNumber}
                       </span>
                     </button>
                   );
@@ -507,7 +501,7 @@ export default function LotteryPicker({
                         key={number}
                         className="rounded-full bg-[#FACC15] px-2.5 py-1 font-mono text-xs font-extrabold text-[#064E3B]"
                       >
-                        {formatTicketNumber(number, lottery.prefix)}
+                        {formatTicketNumber(number)}
                       </li>
                     ))}
                   </ul>
@@ -529,7 +523,7 @@ export default function LotteryPicker({
       {checkoutOpen && selectedNumbers.length > 0 && (
         <CheckoutModal
           selectedTickets={selectedNumbers.map((number) =>
-            formatTicketNumber(number, lottery.prefix),
+            formatTicketNumber(number),
           )}
           totalAmount={selectedNumbers.length * ticketPrice}
           lotteryId={lottery.id}

@@ -26,7 +26,6 @@ type NewLotteryForm = {
   secondPrize: string;
   ticketPrice: string;
   totalTickets: string;
-  prefix: string;
   drawDate: string;
 };
 
@@ -66,6 +65,7 @@ type AdminLottery = Pick<
   | "status"
   | "draw_date"
   | "winning_ticket"
+  | "is_featured"
   | "created_at"
 > & {
   active_tickets: number;
@@ -83,7 +83,6 @@ const INITIAL_LOTTERY_FORM: NewLotteryForm = {
   secondPrize: "",
   ticketPrice: "",
   totalTickets: "",
-  prefix: "R1",
   drawDate: "",
 };
 
@@ -537,7 +536,6 @@ export default function AdminPage() {
           secondPrize,
           ticketPrice,
           totalTickets,
-          prefix: newLottery.prefix,
           drawDate: newLottery.drawDate,
         }),
       });
@@ -581,6 +579,43 @@ export default function AdminPage() {
       await refreshDashboard(false);
     } catch (error) {
       showToast(`Could not delete ${lottery.title}: ${getErrorMessage(error)}`, "error");
+    } finally {
+      setBusyLotteryId(null);
+    }
+  }
+
+  async function toggleFeatured(lottery: AdminLottery) {
+    const id = String(lottery.id);
+    setBusyLotteryId(id);
+    try {
+      const response = await fetch("/api/admin/lotteries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "feature",
+          lotteryId: lottery.id,
+          featured: !lottery.is_featured,
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(
+          result.error ?? "Could not update the featured lottery.",
+        );
+      }
+
+      showToast(
+        lottery.is_featured
+          ? `${lottery.title} removed from the homepage hero.`
+          : `${lottery.title} is now featured on the homepage.`,
+        "success",
+      );
+      await refreshDashboard(false);
+    } catch (error) {
+      showToast(
+        `Could not update ${lottery.title}: ${getErrorMessage(error)}`,
+        "error",
+      );
     } finally {
       setBusyLotteryId(null);
     }
@@ -979,11 +1014,27 @@ export default function AdminPage() {
                               {lottery.prize_title}
                             </p>
                           </div>
-                          <span
-                            className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClasses(lottery.status)}`}
-                          >
-                            {lottery.status}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void toggleFeatured(lottery)}
+                              className={`min-h-8 rounded-full px-3 text-xs font-semibold transition disabled:opacity-60 ${
+                                lottery.is_featured
+                                  ? "bg-amber-100 text-amber-800 ring-1 ring-amber-300"
+                                  : "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-amber-50 hover:text-amber-700"
+                              }`}
+                            >
+                              {lottery.is_featured
+                                ? "★ Featured on homepage"
+                                : "☆ Feature on homepage"}
+                            </button>
+                            <span
+                              className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClasses(lottery.status)}`}
+                            >
+                              {lottery.status}
+                            </span>
+                          </div>
                         </div>
                         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-600">
                           <span>
@@ -1041,7 +1092,7 @@ export default function AdminPage() {
                                   event.target.value,
                                 )
                               }
-                              placeholder="e.g. R1-034"
+                              placeholder="e.g. 34"
                               className="h-10 w-full rounded-lg border border-gray-200 px-3 font-mono text-sm text-gray-800 outline-none placeholder:font-sans placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                             />
                           </label>
@@ -1164,22 +1215,6 @@ export default function AdminPage() {
                       setNewLottery((form) => ({
                         ...form,
                         totalTickets: event.target.value,
-                      }))
-                    }
-                    className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Ticket prefix
-                  </span>
-                  <input
-                    required
-                    value={newLottery.prefix}
-                    onChange={(event) =>
-                      setNewLottery((form) => ({
-                        ...form,
-                        prefix: event.target.value,
                       }))
                     }
                     className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"

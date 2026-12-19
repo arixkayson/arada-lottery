@@ -36,12 +36,6 @@ function isDatabaseId(value: string): DatabaseId | null {
   return value.trim().length > 0 && value.length <= 128 ? value : null;
 }
 
-function formatTicketNumber(number: number, prefix: string) {
-  const cleanPrefix = prefix.trim().toUpperCase() || "R1";
-  const separator = cleanPrefix.endsWith("-") ? "" : "-";
-  return `${cleanPrefix}${separator}${String(number).padStart(3, "0")}`;
-}
-
 function isUniqueViolation(error: UniqueError) {
   return error.code === "23505";
 }
@@ -156,11 +150,9 @@ export async function POST(request: Request) {
     return jsonNoStore({ error: "Enter valid checkout details." }, 400);
   }
 
-  const selectedTickets = body.selectedTickets.map((ticket) =>
-    ticket.trim().toUpperCase(),
-  );
+  const selectedTickets = body.selectedTickets.map((ticket) => ticket.trim());
   if (
-    selectedTickets.some((ticket) => !ticket) ||
+    selectedTickets.some((ticket) => !/^\d+$/.test(ticket)) ||
     new Set(selectedTickets).size !== selectedTickets.length
   ) {
     return jsonNoStore(
@@ -262,7 +254,7 @@ export async function POST(request: Request) {
 
     const { data: lottery, error: lotteryError } = await supabase
       .from("lotteries")
-      .select("id, ticket_price, total_tickets, prefix, status")
+      .select("id, ticket_price, total_tickets, status")
       .eq("id", lotteryId)
       .maybeSingle();
 
@@ -291,18 +283,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const cleanPrefix = lottery.prefix.trim().toUpperCase() || "R1";
-    const ticketPrefix = `${cleanPrefix}${cleanPrefix.endsWith("-") ? "" : "-"}`;
+    const validatedTickets: string[] = [];
     for (const ticket of selectedTickets) {
-      const ticketSuffix = ticket.slice(ticketPrefix.length);
-      const ticketNumber = Number(ticketSuffix);
+      const ticketNumber = Number(ticket);
       if (
-        !ticket.startsWith(ticketPrefix) ||
-        !/^\d+$/.test(ticketSuffix) ||
         !Number.isSafeInteger(ticketNumber) ||
         ticketNumber < 1 ||
-        ticketNumber > lottery.total_tickets ||
-        formatTicketNumber(ticketNumber, lottery.prefix) !== ticket
+        ticketNumber > lottery.total_tickets
       ) {
         const cleanupNote = await cleanUpReceipt();
         return jsonNoStore(
@@ -310,13 +297,14 @@ export async function POST(request: Request) {
           400,
         );
       }
+      validatedTickets.push(String(ticketNumber));
     }
 
     const { data: existingTickets, error: ticketLookupError } = await supabase
       .from("tickets")
       .select("ticket_number")
       .eq("lottery_id", lottery.id)
-      .in("ticket_number", selectedTickets)
+      .in("ticket_number", validatedTickets)
       .neq("status", "rejected");
     if (ticketLookupError) throw ticketLookupError;
     if (existingTickets?.length) {
@@ -397,7 +385,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const ticketRows = selectedTickets.map((ticketNumber) => ({
+    const ticketRows = validatedTickets.map((ticketNumber) => ({
       order_id: orderId,
       lottery_id: lottery.id,
       ticket_number: ticketNumber,

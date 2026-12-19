@@ -761,6 +761,20 @@ export default function MyTicketsPage() {
         .length,
     0,
   );
+  const rejectedCount = phoneOrders.reduce(
+    (total, order) =>
+      total +
+      order.tickets.filter(
+        (ticket) => ticket.status.toLowerCase() === "rejected",
+      ).length,
+    0,
+  );
+  const ticketStatusCounts: Record<TicketFilter, number> = {
+    all: phoneOrders.reduce((total, order) => total + order.tickets.length, 0),
+    active: activeCount,
+    pending: pendingCount,
+    rejected: rejectedCount,
+  };
 
   const filteredOrders = phoneOrders
     .filter((order) => {
@@ -1437,38 +1451,22 @@ export default function MyTicketsPage() {
 
         {tab === "tickets" ? (
           <div id="my-tickets-panel" role="tabpanel" aria-labelledby="my-tickets-tab" className="space-y-4">
-            <section className="grid grid-cols-2 gap-3 sm:gap-4">
-              {[
-                {
-                  label: "አክቲቭ (Active)",
-                  value: activeCount,
-                  tone: "text-[#0B6B46]",
-                  dot: "bg-[#0B6B46]",
-                },
-                {
-                  label: "በማረጋገጥ ላይ (Pending)",
-                  value: pendingCount,
-                  tone: "text-[#B45309]",
-                  dot: "bg-[#FACC15]",
-                },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-5"
-                >
-                  <p className="flex items-center gap-2 text-xs font-bold text-[#6B7280]">
-                    <span
-                      aria-hidden="true"
-                      className={`size-2.5 rounded-full ${stat.dot}`}
-                    />
-                    {stat.label}
-                  </p>
-                  <p className={`mt-2 text-3xl font-extrabold ${stat.tone}`}>
-                    {stat.value}
-                  </p>
-                </div>
-              ))}
-            </section>
+            {orderSentFromQuery && checkoutOrderRef && (
+              <section className="rounded-3xl border border-[#0B6B46]/25 bg-[#D1FAE5]/45 p-5 shadow-sm">
+                <p className="text-xs font-bold tracking-wide text-[#0B6B46] uppercase">
+                  Order confirmed
+                </p>
+                <p className="mt-1.5 text-sm text-[#064E3B]">
+                  Your order reference (keep it for tracking):
+                </p>
+                <p className="mt-1 break-all font-mono text-lg font-extrabold text-[#064E3B] sm:text-xl">
+                  {checkoutOrderRef}
+                </p>
+                <p className="mt-2 text-xs font-medium text-[#0B6B46]">
+                  Your tickets become active once the payment is verified.
+                </p>
+              </section>
+            )}
 
             <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1491,6 +1489,9 @@ export default function MyTicketsPage() {
                         }`}
                       >
                         {value === "all" ? "All" : value}
+                        <span className="ml-1 opacity-70">
+                          ({ticketStatusCounts[value]})
+                        </span>
                       </button>
                     ),
                   )}
@@ -1794,7 +1795,7 @@ export default function MyTicketsPage() {
                     setTicketCheckResults([]);
                     setTicketNotFound(false);
                   }}
-                  placeholder="ለምሳሌ: R1-034, 034, ወይም ARD-..."
+                  placeholder="ለምሳሌ: 34 ወይም ARD-..."
                   className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] outline-none placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
                 />
               </label>

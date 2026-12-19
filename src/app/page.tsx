@@ -22,6 +22,7 @@ type HomeLottery = Pick<
   | "total_tickets"
   | "status"
   | "draw_date"
+  | "is_featured"
   | "created_at"
 >;
 type CheckResult =
@@ -67,7 +68,7 @@ export default function Home() {
       const { data: lotteryData, error: lotteryError } = await supabase
         .from("lotteries")
         .select(
-          "id, title, prize_title, ticket_price, total_tickets, status, draw_date, winning_ticket, created_at",
+          "id, title, prize_title, ticket_price, total_tickets, status, draw_date, winning_ticket, is_featured, created_at",
         )
         .order("created_at", { ascending: false });
 
@@ -128,7 +129,10 @@ export default function Home() {
 
     setCheckingTicket(true);
     setResult(null);
-    const normalizedTicket = ticketNumber.trim().toUpperCase();
+    const rawTicket = ticketNumber.trim();
+    const normalizedTicket = /^\d+$/.test(rawTicket)
+      ? String(Number(rawTicket))
+      : rawTicket.toUpperCase();
     try {
       const { data: ticket, error: ticketError } = await supabase
         .from("tickets")
@@ -203,8 +207,11 @@ export default function Home() {
     }
   }
 
-  const featuredLottery = lotteries[0] ?? null;
-  const secondaryLotteries = lotteries.slice(1);
+  const featuredLottery =
+    lotteries.find((lottery) => lottery.is_featured) ?? lotteries[0] ?? null;
+  const secondaryLotteries = featuredLottery
+    ? lotteries.filter((lottery) => lottery.id !== featuredLottery.id)
+    : [];
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8">
@@ -432,7 +439,7 @@ export default function Home() {
                 setTicketNumber(event.target.value);
                 setResult(null);
               }}
-              placeholder="ለምሳሌ: R1-007"
+              placeholder="ለምሳሌ: 7"
               autoComplete="off"
               className="min-h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] uppercase outline-none transition placeholder:normal-case placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
             />
