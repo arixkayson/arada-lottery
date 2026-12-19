@@ -19,5 +19,5 @@ body {
   min-height: 100vh;
   background: var(--bg-page);
   color: var(--text-charcoal);
-  font-family: var(--font-inter), var(--font-noto-ethiopic), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-ethiopic), var(--font-inter), system-ui, -apple-system, sans-serif;
 }

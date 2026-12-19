@@ -622,11 +622,11 @@ export default function CheckoutModal({
               >
                 <ArrowLeftIcon />
               </button>
-              <div className="leading-tight">
-                <p className="text-lg font-extrabold tracking-tight text-[#064E3B]">
+              <div className="min-w-0 leading-tight">
+                <p className="whitespace-nowrap text-lg font-extrabold tracking-tight text-[#064E3B]">
                   አራዳ
                 </p>
-                <p className="text-[11px] font-semibold text-[#6B7280]">
+                <p className="whitespace-nowrap text-[10px] font-semibold leading-tight text-[#6B7280] sm:text-[11px]">
                   ዲጂታል ሎተሪ
                 </p>
               </div>

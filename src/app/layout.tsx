@@ -14,7 +14,7 @@ const inter = Inter({
 });
 
 const notoSansEthiopic = Noto_Sans_Ethiopic({
-  variable: "--font-noto-ethiopic",
+  variable: "--font-ethiopic",
   subsets: ["ethiopic"],
   weight: ["400", "500", "600", "700", "800"],
 });

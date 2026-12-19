@@ -533,13 +533,19 @@ async function HomeHero() {
           📢 {settings.announcement_banner}
         </div>
       )}
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#111827] sm:text-3xl">
+      <div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#064E3B] px-3 py-1 text-[11px] font-extrabold text-[#FACC15] shadow-sm sm:text-xs">
+          <span aria-hidden="true">🏆</span>
+          ቀጣዩ አሸናፊ አንተ ነህ
+        </span>
+        <h1 className="mt-2 max-w-xl text-2xl font-extrabold leading-[1.15] tracking-tight text-[#064E3B] sm:text-4xl">
+          <span className="bg-[linear-gradient(transparent_62%,rgba(250,204,21,0.45)_62%)]">
             {settings.hero_title}
-          </h1>
-          <p className="mt-1 text-sm text-[#6B7280]">{settings.hero_subtitle}</p>
-        </div>
+          </span>
+        </h1>
+        <p className="mt-1.5 max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
+          {settings.hero_subtitle}
+        </p>
       </div>
     </div>
   );
@@ -547,15 +553,19 @@ async function HomeHero() {
 
 function HomeHeroFallback() {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-2">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-[#111827] sm:text-3xl">
+    <div>
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#064E3B] px-3 py-1 text-[11px] font-extrabold text-[#FACC15] shadow-sm sm:text-xs">
+        <span aria-hidden="true">🏆</span>
+        ቀጣዩ አሸናፊ አንተ ነህ
+      </span>
+      <h1 className="mt-2 max-w-xl text-2xl font-extrabold leading-[1.15] tracking-tight text-[#064E3B] sm:text-4xl">
+        <span className="bg-[linear-gradient(transparent_62%,rgba(250,204,21,0.45)_62%)]">
           {DEFAULT_SITE_SETTINGS.hero_title}
-        </h1>
-        <p className="mt-1 text-sm text-[#6B7280]">
-          {DEFAULT_SITE_SETTINGS.hero_subtitle}
-        </p>
-      </div>
+        </span>
+      </h1>
+      <p className="mt-1.5 max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
+        {DEFAULT_SITE_SETTINGS.hero_subtitle}
+      </p>
     </div>
   );
 }

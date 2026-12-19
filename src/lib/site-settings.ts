@@ -14,9 +14,9 @@ export type SiteSettings = {
 // Fallbacks keep the site working even when the table is empty or unreadable.
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   announcement_banner: "",
-  hero_title: "ዕድልህን ዛሬ ቁረጥ",
+  hero_title: "ዛሬ የአንተ ቀን ሊሆን ይችላል!",
   hero_subtitle:
-    "የሚፈልጉትን ቁጥር ይምረጡና በ Telebirr ወይም በባንክ በቀላሉ ይክፈሉ",
+    "አሁኑኑ ቁጥርህን ምረጥና በቀላሉ በቴሌብር ወይም በባንክ ክፈል።",
   support_phone: siteConfig.supportPhone,
   telegram_url: siteConfig.telegramUrl,
   payment_instructions: "",

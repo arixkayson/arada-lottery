@@ -85,38 +85,38 @@ export default function SiteHeader() {
         aria-label="Main navigation"
         className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:px-6"
       >
-        <Link href="/" className="flex min-w-0 items-center gap-2.5">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-[#064E3B] shadow-sm">
-            <TrophyIcon className="size-5 text-[#FACC15]" />
+        <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#064E3B] shadow-sm sm:size-10">
+            <TrophyIcon className="size-4 text-[#FACC15] sm:size-5" />
           </span>
-          <span className="flex flex-col leading-tight">
-            <span className="text-xl font-extrabold tracking-tight text-[#064E3B]">
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="whitespace-nowrap text-base font-extrabold tracking-tight text-[#064E3B] sm:text-xl">
               አራዳ
             </span>
-            <span className="text-[10px] font-semibold tracking-wider text-[#0B6B46]">
+            <span className="whitespace-nowrap text-[10px] leading-tight font-semibold text-[#0B6B46] sm:text-xs">
               ዲጂታል ሎተሪ
             </span>
           </span>
         </Link>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <span className="hidden text-xs font-medium text-[#6B7280] sm:inline">
             በ Telebirr ወይም በባንክ
           </span>
 
           <Link
             href="/winners"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-3.5 py-2 text-xs font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:text-sm"
+            className="inline-flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-white px-2 py-1 text-[11px] font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm"
           >
-            <TrophyIcon className="size-4 text-[#0B6B46]" />
-            <span>አሸናፊዎች</span>
+            <TrophyIcon className="size-3.5 shrink-0 text-[#0B6B46] sm:size-4" />
+            <span className="whitespace-nowrap">አሸናፊዎች</span>
           </Link>
 
           <Link
             href="/my-tickets"
-            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-white px-3 py-1.5 text-xs font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:px-3.5 sm:text-sm"
+            className="inline-flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-white px-2 py-1 text-[11px] font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:min-h-9 sm:px-3 sm:py-1.5 sm:text-sm"
           >
-            <TicketIcon className="size-4 shrink-0 text-[#0B6B46]" />
+            <TicketIcon className="size-3.5 shrink-0 text-[#0B6B46] sm:size-4" />
             <span className="whitespace-nowrap">የእኔ ቲኬቶች</span>
           </Link>
 
