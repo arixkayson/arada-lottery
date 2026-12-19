@@ -10,13 +10,14 @@ import {
 } from "react";
 import type { FormEvent } from "react";
 import { maskEthiopianPhone } from "@/lib/phone-auth";
+import type { SiteSettings } from "@/lib/site-settings";
 import type {
   LotteryRow,
   OrderRow,
   TicketRow,
 } from "../../../lib/database.types";
 
-type AdminTab = "orders" | "lotteries";
+type AdminTab = "orders" | "lotteries" | "settings";
 type OrderFilter = "pending" | "approved" | "rejected" | "all";
 type Toast = { id: number; message: string; tone: "success" | "error" };
 type LotteryStatus = "draft" | "open" | "paused" | "sold_out" | "completed";
@@ -49,6 +50,23 @@ type NewLotteryForm = {
 type EditLotteryForm = NewLotteryForm & {
   prefix: string;
   winningTicket: string;
+};
+
+type SiteSettingsForm = {
+  announcement_banner: string;
+  hero_title: string;
+  hero_subtitle: string;
+  support_phone: string;
+  telegram_url: string;
+  payment_instructions: string;
+};
+const INITIAL_SETTINGS_FORM: SiteSettingsForm = {
+  announcement_banner: "",
+  hero_title: "",
+  hero_subtitle: "",
+  support_phone: "",
+  telegram_url: "",
+  payment_instructions: "",
 };
 
 type AdminOrderRecord = Pick<
@@ -261,6 +279,10 @@ export default function AdminPage() {
     {},
   );
   const [exportLotteryId, setExportLotteryId] = useState("");
+  const [settings, setSettings] =
+    useState<SiteSettingsForm>(INITIAL_SETTINGS_FORM);
+  const [loadingSettings, setLoadingSettings] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
   const toastSequence = useRef(0);
 
   const showToast = useCallback((message: string, tone: Toast["tone"]) => {
@@ -396,6 +418,72 @@ export default function AdminPage() {
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [authState, refreshDashboard]);
+
+  const loadSiteSettings = useCallback(async () => {
+    setLoadingSettings(true);
+    try {
+      const response = await fetch("/api/admin/settings", {
+        cache: "no-store",
+      });
+      const result = (await response.json()) as {
+        settings?: SiteSettings;
+        error?: string;
+      };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok || !result.settings) {
+        throw new Error(result.error ?? "Could not load site settings.");
+      }
+      const loaded = result.settings;
+      setSettings({
+        announcement_banner: loaded.announcement_banner,
+        hero_title: loaded.hero_title,
+        hero_subtitle: loaded.hero_subtitle,
+        support_phone: loaded.support_phone,
+        telegram_url: loaded.telegram_url,
+        payment_instructions: loaded.payment_instructions,
+      });
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setLoadingSettings(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (authState !== "unlocked" || activeTab !== "settings") return;
+    const timeout = window.setTimeout(() => {
+      void loadSiteSettings();
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [authState, activeTab, loadSiteSettings]);
+
+  async function saveSiteSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingSettings(true);
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not save site settings.");
+      }
+      showToast("Site settings saved.", "success");
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setSavingSettings(false);
+    }
+  }
 
   const pendingOrders = orders.filter(
     (order) => normalizeStatus(order.status) === "pending",
@@ -1044,6 +1132,7 @@ export default function AdminPage() {
             [
               ["orders", "Orders Verification"],
               ["lotteries", "Lotteries"],
+              ["settings", "መቼቶች / Settings"],
             ] as const
           ).map(([tab, label]) => (
             <button
@@ -1390,7 +1479,7 @@ export default function AdminPage() {
               </div>
             )}
           </section>
-        ) : (
+        ) : activeTab === "lotteries" ? (
           <div role="tabpanel" className="space-y-5">
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
               <h2 className="text-lg font-semibold text-gray-900">
@@ -1749,6 +1838,151 @@ export default function AdminPage() {
                     className="min-h-11 w-full rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto"
                   >
                     {creatingLottery ? "Creating..." : "Create Lottery"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        ) : (
+          <div role="tabpanel" className="space-y-5">
+            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-semibold text-gray-900">
+                    የሳይት መቼቶች (Site Settings)
+                  </h2>
+                  <p className="mt-1 text-xs text-gray-500">
+                    These values appear on the public homepage and checkout.
+                    Leave a field blank to use the built-in default.
+                  </p>
+                </div>
+                {loadingSettings && (
+                  <span className="text-xs font-medium text-gray-500">
+                    Loading...
+                  </span>
+                )}
+              </div>
+
+              <form onSubmit={saveSiteSettings} className="grid gap-4">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Announcement banner (optional)
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={settings.announcement_banner}
+                    onChange={(event) =>
+                      setSettings((form) => ({
+                        ...form,
+                        announcement_banner: event.target.value,
+                      }))
+                    }
+                    placeholder="e.g. አዲስ ዕጣ ተከፍቷል! ዛሬ ይሳተፉ።"
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                      Hero title
+                    </span>
+                    <input
+                      value={settings.hero_title}
+                      onChange={(event) =>
+                        setSettings((form) => ({
+                          ...form,
+                          hero_title: event.target.value,
+                        }))
+                      }
+                      placeholder="ዕድልህን ዛሬ ቁረጥ"
+                      className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                      Hero subtitle
+                    </span>
+                    <input
+                      value={settings.hero_subtitle}
+                      onChange={(event) =>
+                        setSettings((form) => ({
+                          ...form,
+                          hero_subtitle: event.target.value,
+                        }))
+                      }
+                      placeholder="የሚፈልጉትን ቁጥር ይምረጡና በ Telebirr ወይም በባንክ በቀላሉ ይክፈሉ"
+                      className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                      Support phone
+                    </span>
+                    <input
+                      value={settings.support_phone}
+                      onChange={(event) =>
+                        setSettings((form) => ({
+                          ...form,
+                          support_phone: event.target.value,
+                        }))
+                      }
+                      placeholder="+251958560589"
+                      className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                      Telegram link
+                    </span>
+                    <input
+                      type="url"
+                      value={settings.telegram_url}
+                      onChange={(event) =>
+                        setSettings((form) => ({
+                          ...form,
+                          telegram_url: event.target.value,
+                        }))
+                      }
+                      placeholder="https://t.me/aradalottery"
+                      className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    />
+                  </label>
+                </div>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Payment instructions (shown at checkout)
+                  </span>
+                  <textarea
+                    rows={4}
+                    value={settings.payment_instructions}
+                    onChange={(event) =>
+                      setSettings((form) => ({
+                        ...form,
+                        payment_instructions: event.target.value,
+                      }))
+                    }
+                    placeholder="Telebirr: 0958560589 (Legesse Dessalegn). CBE: 1000723878415 (Legesse Dessalegn)."
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    disabled={loadingSettings || savingSettings}
+                    onClick={() => void loadSiteSettings()}
+                    className="min-h-10 rounded-lg border border-gray-200 px-4 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+                  >
+                    Reload
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingSettings || loadingSettings}
+                    className="min-h-10 rounded-lg bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {savingSettings ? "Saving..." : "Save settings"}
                   </button>
                 </div>
               </form>

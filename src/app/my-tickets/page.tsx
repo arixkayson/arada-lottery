@@ -26,6 +26,7 @@ import {
   saveDevicePhone,
 } from "@/lib/saved-phones";
 import { downloadTicketPng } from "@/lib/ticket-receipt";
+import { siteConfig } from "@/config/site";
 import { supabase } from "../../../lib/supabase";
 import type {
   OrderRow,
@@ -73,6 +74,7 @@ type PortalOrder = Pick<
   lottery_title: string;
   lottery_status: string;
   draw_date: string;
+  winner_ticket_number: number | null;
   tickets: PortalTicket[];
 };
 
@@ -1564,6 +1566,19 @@ export default function MyTicketsPage() {
                         (total, order) => total + order.total_amount,
                         0,
                       );
+                      const isCompleted =
+                        firstOrder.lottery_status?.toLowerCase() === "completed";
+                      const winnerNumber = firstOrder.winner_ticket_number;
+                      const hasWinningTicket =
+                        winnerNumber !== null &&
+                        winnerNumber !== undefined &&
+                        lotteryOrders.some((order) =>
+                          order.tickets.some(
+                            (ticket) =>
+                              String(ticket.ticket_number) ===
+                              String(winnerNumber),
+                          ),
+                        );
 
                       return (
                         <article
@@ -1601,6 +1616,47 @@ export default function MyTicketsPage() {
                               </p>
                             </div>
                           </div>
+
+                          {isCompleted && (
+                            <div
+                              className={
+                                hasWinningTicket
+                                  ? "border-b border-[#0B6B46]/20 bg-[#D1FAE5] px-4 py-3 sm:px-5"
+                                  : "border-b border-[#064E3B]/10 bg-[#F4F7F5] px-4 py-3 sm:px-5"
+                              }
+                            >
+                              {hasWinningTicket ? (
+                                <>
+                                  <p className="text-sm font-extrabold text-[#064E3B]">
+                                    🎉 እንኳን ደስ አለዎት! አሸንፈዋል
+                                  </p>
+                                  <p className="mt-1 text-xs font-medium text-[#0B6B46]">
+                                    ሽልማትዎን ለመቀበል{" "}
+                                    <a
+                                      href={`tel:${siteConfig.supportPhone}`}
+                                      className="font-bold underline"
+                                    >
+                                      {siteConfig.supportPhone}
+                                    </a>{" "}
+                                    ይደውሉ ወይም{" "}
+                                    <a
+                                      href={siteConfig.telegramUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="font-bold underline"
+                                    >
+                                      Telegram
+                                    </a>{" "}
+                                    ያግኙን።
+                                  </p>
+                                </>
+                              ) : (
+                                <p className="text-xs font-medium text-[#6B7280]">
+                                  አልተሳካም — በቀጣዩ ዙር መልካም ዕድል
+                                </p>
+                              )}
+                            </div>
+                          )}
 
                           <div className="divide-y divide-[#064E3B]/10">
                             {lotteryOrders.map((order) => {

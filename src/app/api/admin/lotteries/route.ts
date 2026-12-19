@@ -1,6 +1,7 @@
 import { requireAdminSession } from "@/lib/adminAccess";
 import { isSameOriginRequest } from "@/lib/adminSession";
 import { jsonNoStore } from "@/lib/api-response";
+import { maskEthiopianPhone } from "@/lib/phone-auth";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type {
   DatabaseId,
@@ -22,6 +23,7 @@ type LotteryActionBody = {
   maxTicketsPerOrder?: unknown;
   status?: unknown;
   winningTicket?: unknown;
+  winnerVideoUrl?: unknown;
   featured?: unknown;
   isArchived?: unknown;
 };
@@ -265,7 +267,7 @@ export async function POST(request: Request) {
       }
       const { data: winningTicket, error: ticketError } = await supabase
         .from("tickets")
-        .select("id")
+        .select("id, ticket_number, order_id")
         .eq("lottery_id", body.lotteryId)
         .eq("ticket_number", body.winningTicket.trim())
         .eq("status", "active")
@@ -283,11 +285,38 @@ export async function POST(request: Request) {
         );
       }
 
+      let winnerOrderRef: string | null = null;
+      let winnerPhoneMasked: string | null = null;
+      if (winningTicket.order_id !== undefined && winningTicket.order_id !== null) {
+        const { data: winnerOrder, error: orderError } = await supabase
+          .from("orders")
+          .select("order_ref, customer_phone")
+          .eq("id", winningTicket.order_id)
+          .maybeSingle();
+        if (orderError) {
+          return jsonNoStore({ error: orderError.message }, 500);
+        }
+        if (winnerOrder) {
+          winnerOrderRef = winnerOrder.order_ref;
+          winnerPhoneMasked = maskEthiopianPhone(
+            winnerOrder.customer_phone ?? "",
+          );
+        }
+      }
+
+      const parsedWinnerNumber = Number.parseInt(body.winningTicket.trim(), 10);
+
       const { data, error } = await supabase
         .from("lotteries")
         .update({
           status: "completed",
           winning_ticket: body.winningTicket.trim(),
+          winner_ticket_number: Number.isFinite(parsedWinnerNumber)
+            ? parsedWinnerNumber
+            : null,
+          winner_order_ref: winnerOrderRef,
+          winner_phone_masked: winnerPhoneMasked,
+          drawn_at: new Date().toISOString(),
         })
         .eq("id", body.lotteryId)
         .select("id")
@@ -423,6 +452,16 @@ export async function POST(request: Request) {
       updates.winning_ticket = isNonEmptyString(body.winningTicket)
         ? body.winningTicket.trim()
         : null;
+    }
+
+    if (body.winnerVideoUrl !== undefined) {
+      if (!isValidLiveUrl(body.winnerVideoUrl)) {
+        return jsonNoStore(
+          { error: "Enter a valid winner video link starting with http(s)://" },
+          400,
+        );
+      }
+      updates.winner_video_url = normalizeLiveUrl(body.winnerVideoUrl);
     }
 
     if (Object.keys(updates).length === 0) {

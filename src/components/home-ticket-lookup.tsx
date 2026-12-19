@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import TrophyIcon from "@/components/trophy-icon";
+import { siteConfig } from "@/config/site";
 
 type LookupTicket = {
   id: number | string;
@@ -24,6 +25,7 @@ type LookupOrder = {
   lottery_title: string;
   lottery_status: string;
   draw_date: string;
+  winner_ticket_number: number | null;
   tickets: LookupTicket[];
 };
 
@@ -50,6 +52,20 @@ function statusTone(status: string) {
     return "bg-[#FEF9C3] text-[#854D0E]";
   }
   return "bg-[#D1FAE5] text-[#064E3B]";
+}
+
+function isCompletedLottery(status: string) {
+  return status.toLowerCase() === "completed";
+}
+
+function orderHasWinningTicket(order: LookupOrder) {
+  if (order.winner_ticket_number === null || order.winner_ticket_number === undefined) {
+    return false;
+  }
+  const winner = String(order.winner_ticket_number);
+  return order.tickets.some(
+    (ticket) => String(ticket.ticket_number) === winner,
+  );
 }
 
 export default function HomeTicketLookup() {
@@ -206,6 +222,38 @@ export default function HomeTicketLookup() {
                   ክፍያዎ በአጭር ጊዜ ተረጋግጦ ቲኬትዎ አክቲቭ ይሆናል። (Waiting for payment approval.)
                 </p>
               )}
+
+              {isCompletedLottery(order.lottery_status) &&
+                (orderHasWinningTicket(order) ? (
+                  <div className="mt-3 rounded-xl border border-[#0B6B46]/30 bg-[#D1FAE5] px-3 py-2.5">
+                    <p className="text-sm font-extrabold text-[#064E3B]">
+                      🎉 እንኳን ደስ አለዎት! አሸንፈዋል
+                    </p>
+                    <p className="mt-1 text-xs font-medium text-[#0B6B46]">
+                      ዕጣው አሸንፏል። ሽልማትዎን ለመቀበል{" "}
+                      <a
+                        href={`tel:${siteConfig.supportPhone}`}
+                        className="font-bold underline"
+                      >
+                        {siteConfig.supportPhone}
+                      </a>{" "}
+                      ይደውሉ ወይም{" "}
+                      <a
+                        href={siteConfig.telegramUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-bold underline"
+                      >
+                        Telegram
+                      </a>{" "}
+                      ያግኙን።
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-3 rounded-xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3 py-2 text-xs font-medium text-[#6B7280]">
+                    አልተሳካም — በቀጣዩ ዙር መልካም ዕድል
+                  </p>
+                ))}
             </article>
           ))}
         </div>

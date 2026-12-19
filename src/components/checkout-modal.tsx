@@ -294,9 +294,36 @@ export default function CheckoutModal({
   const [orderError, setOrderError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [paymentInstructions, setPaymentInstructions] = useState("");
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
   const urgencyBadge = daysUntilDrawAmharic(drawDate, drawTime);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadPaymentInstructions() {
+      try {
+        const response = await fetch("/api/site-settings", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          settings?: { payment_instructions?: string };
+        };
+        const instructions = data.settings?.payment_instructions;
+        if (typeof instructions === "string" && instructions.trim()) {
+          setPaymentInstructions(instructions.trim());
+        }
+      } catch {
+        // Ignore — the static guidance below always renders.
+      }
+    }
+
+    void loadPaymentInstructions();
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -779,6 +806,17 @@ export default function CheckoutModal({
                 <p role="status" className="mt-2.5 text-xs font-medium text-[#DC2626]">
                   {copyError}
                 </p>
+              )}
+
+              {paymentInstructions && (
+                <div className="mt-3 rounded-2xl border border-[#0B6B46]/20 bg-[#F4F7F5] px-3.5 py-3 sm:mt-4">
+                  <p className="text-xs font-bold text-[#064E3B]">
+                    የክፍያ መመሪያ (Payment instructions)
+                  </p>
+                  <p className="mt-1 text-xs leading-snug font-medium whitespace-pre-line text-[#374151]">
+                    {paymentInstructions}
+                  </p>
+                </div>
               )}
 
               <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-snug font-medium text-amber-900 sm:mt-4">

@@ -14,9 +14,25 @@ export type LotteryRow = {
   winning_ticket: string | null;
   live_url: string | null;
   max_tickets_per_order: number | null;
+  winner_ticket_number: number | null;
+  winner_order_ref: string | null;
+  winner_phone_masked: string | null;
+  winner_video_url: string | null;
+  drawn_at: string | null;
   is_featured: boolean;
   is_archived: boolean;
   created_at: string;
+};
+
+export type SiteSettingsRow = {
+  id: number;
+  announcement_banner: string | null;
+  hero_title: string | null;
+  hero_subtitle: string | null;
+  support_phone: string | null;
+  telegram_url: string | null;
+  payment_instructions: string | null;
+  updated_at: string;
 };
 
 export type OrderRow = {
@@ -58,6 +74,7 @@ export type Database = {
       lotteries: Table<LotteryRow>;
       orders: Table<OrderRow>;
       tickets: Table<TicketRow>;
+      site_settings: Table<SiteSettingsRow>;
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

@@ -7,6 +7,7 @@ import {
   formatDrawDate,
   formatPrizeDisplay,
 } from "@/lib/lottery-display";
+import { DEFAULT_SITE_SETTINGS, loadSiteSettings } from "@/lib/site-settings";
 import { supabase } from "../../lib/supabase";
 import type { LotteryRow } from "../../lib/database.types";
 
@@ -20,16 +21,29 @@ type HomeLottery = Pick<
   | "status"
   | "draw_date"
   | "draw_time"
+  | "live_url"
+  | "winner_ticket_number"
+  | "winner_order_ref"
+  | "winner_phone_masked"
+  | "winner_video_url"
+  | "drawn_at"
   | "is_featured"
   | "is_archived"
   | "created_at"
 >;
 
 type HomeLotteriesData = {
-  lotteries: HomeLottery[];
+  active: HomeLottery[];
+  closed: HomeLottery[];
   takenCounts: Record<string, number>;
   error: string;
 };
+
+const OPEN_STATUSES = ["active", "open"];
+
+function isOpenStatus(status: string) {
+  return OPEN_STATUSES.includes(status.toLowerCase());
+}
 
 function formatSupabaseError(
   resource: string,
@@ -48,23 +62,29 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   const { data: lotteryData, error: lotteryError } = await supabase
     .from("lotteries")
     .select(
-      "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, is_featured, is_archived, created_at",
+      "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_archived, created_at",
     )
     .order("created_at", { ascending: false });
 
   if (lotteryError) {
     return {
-      lotteries: [],
+      active: [],
+      closed: [],
       takenCounts: {},
       error: formatSupabaseError("lotteries", lotteryError),
     };
   }
 
   const allLotteries = (lotteryData ?? []) as HomeLottery[];
-  const activeLotteries = allLotteries.filter(
+  const visibleLotteries = allLotteries.filter(
     (lottery) =>
-      !lottery.is_archived &&
-      ["active", "open"].includes(lottery.status.toLowerCase()),
+      !lottery.is_archived && lottery.status.toLowerCase() !== "draft",
+  );
+  const activeLotteries = visibleLotteries.filter((lottery) =>
+    isOpenStatus(lottery.status),
+  );
+  const closedLotteries = visibleLotteries.filter(
+    (lottery) => !isOpenStatus(lottery.status),
   );
 
   const counts: Record<string, number> = {};
@@ -82,7 +102,8 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   const failedCount = countResults.find((res) => res.error);
   if (failedCount?.error) {
     return {
-      lotteries: [],
+      active: [],
+      closed: [],
       takenCounts: {},
       error: formatSupabaseError("tickets", failedCount.error),
     };
@@ -91,7 +112,12 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
     counts[String(res.lotteryId)] = res.count ?? 0;
   }
 
-  return { lotteries: activeLotteries, takenCounts: counts, error: "" };
+  return {
+    active: activeLotteries,
+    closed: closedLotteries,
+    takenCounts: counts,
+    error: "",
+  };
 }
 
 function FeaturedLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: number }) {
@@ -154,6 +180,13 @@ function FeaturedLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: 
       >
         <span>ቁጥር ምረጥ</span>
         <span aria-hidden="true">→</span>
+      </Link>
+      <Link
+        href={`/lotteries/${lottery.id}/participants`}
+        prefetch={false}
+        className="mt-2.5 flex items-center justify-center text-xs font-semibold text-[#A7F3D0] transition hover:text-white hover:underline"
+      >
+        የተሳታፊዎች ዝርዝር
       </Link>
     </article>
   );
@@ -218,12 +251,166 @@ function SecondaryLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken:
         <span>ቁጥር ምረጥ</span>
         <span aria-hidden="true">→</span>
       </Link>
+      <Link
+        href={`/lotteries/${lottery.id}/participants`}
+        prefetch={false}
+        className="mt-2.5 flex items-center justify-center text-xs font-semibold text-[#0B6B46] transition hover:text-[#064E3B] hover:underline"
+      >
+        የተሳታፊዎች ዝርዝር
+      </Link>
+    </article>
+  );
+}
+
+function closedStatusLabel(status: string) {
+  switch (status.toLowerCase()) {
+    case "sold_out":
+      return "ተሸጦ አለቀ";
+    case "paused":
+      return "ለጊዜው ቆሟል";
+    case "completed":
+      return "ተጠናቋል";
+    case "draft":
+      return "ረቂቅ";
+    default:
+      return status;
+  }
+}
+
+function closedStatusTone(status: string) {
+  switch (status.toLowerCase()) {
+    case "sold_out":
+      return "bg-[#B45309] text-white";
+    case "paused":
+      return "bg-[#FACC15] text-[#064E3B]";
+    case "completed":
+      return "bg-[#E5E7EB] text-[#374151]";
+    default:
+      return "bg-[#E5E7EB] text-[#374151]";
+  }
+}
+
+function ClosedLotteryCard({ lottery }: { lottery: HomeLottery }) {
+  const status = lottery.status.toLowerCase();
+  const isCompleted = status === "completed";
+
+  return (
+    <article className="relative overflow-hidden rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
+      <div className="flex items-center justify-between gap-3">
+        <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-[#064E3B] px-3 py-1 text-sm font-bold text-white">
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-full bg-[#FACC15]"
+          />
+          <span className="truncate">{lottery.title}</span>
+        </span>
+        <span
+          className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${closedStatusTone(
+            lottery.status,
+          )}`}
+        >
+          {closedStatusLabel(lottery.status)}
+        </span>
+      </div>
+
+      <div className="mt-4">
+        <p className="text-xs font-medium text-[#6B7280]">ሽልማት</p>
+        <p className="mt-1 text-2xl font-extrabold tracking-tight text-[#0B6B46]">
+          {formatPrizeDisplay(lottery.prize_title)}
+        </p>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B7280]">
+        <span className="font-semibold">
+          ዕጣ የሚወጣው: {formatDrawDate(lottery.draw_date, lottery.draw_time)}
+        </span>
+        {!isCompleted && (
+          <span className="rounded-full bg-[#DC2626]/10 px-2.5 py-0.5 font-bold text-[#DC2626]">
+            {daysUntilDrawAmharic(
+              lottery.draw_date,
+              lottery.draw_time,
+              lottery.status,
+            )}
+          </span>
+        )}
+      </div>
+
+      {isCompleted && (lottery.winner_ticket_number !== null || lottery.winner_phone_masked) && (
+        <div className="mt-4 rounded-2xl border border-[#FACC15]/50 bg-[#FFFBEB] p-3.5">
+          <p className="text-xs font-bold text-[#92400E]">
+            🏆 አሸናፊ (Winner)
+          </p>
+          <dl className="mt-2 space-y-1 text-xs text-[#374151]">
+            {lottery.winner_ticket_number !== null && (
+              <div className="flex justify-between gap-2">
+                <dt className="font-medium text-[#6B7280]">የዕጣ ቁጥር</dt>
+                <dd className="font-mono font-bold">
+                  {lottery.winner_ticket_number}
+                </dd>
+              </div>
+            )}
+            {lottery.winner_phone_masked && (
+              <div className="flex justify-between gap-2">
+                <dt className="font-medium text-[#6B7280]">ስልክ</dt>
+                <dd className="font-mono font-bold">
+                  {lottery.winner_phone_masked}
+                </dd>
+              </div>
+            )}
+            {lottery.drawn_at && (
+              <div className="flex justify-between gap-2">
+                <dt className="font-medium text-[#6B7280]">የተወጣበት ጊዜ</dt>
+                <dd className="font-semibold">{formatDrawDate(lottery.drawn_at)}</dd>
+              </div>
+            )}
+          </dl>
+          {lottery.winner_video_url && (
+            <a
+              href={lottery.winner_video_url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2.5 flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[#0B6B46] px-3 text-xs font-bold text-white transition hover:bg-[#064E3B]"
+            >
+              🎥 የአሸናፊውን ስርጭት ይመልከቱ
+            </a>
+          )}
+        </div>
+      )}
+
+      {lottery.live_url && !isCompleted && (
+        <a
+          href={lottery.live_url}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-4 flex min-h-10 items-center justify-center gap-1.5 rounded-2xl bg-[#0B6B46] px-4 text-sm font-bold text-white transition hover:bg-[#064E3B]"
+        >
+          <span aria-hidden="true" className="size-2 rounded-full bg-[#FACC15]" />
+          ላይቭ ስርጭት ይመልከቱ
+        </a>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Link
+          href={`/lotteries/${lottery.id}/participants`}
+          prefetch={false}
+          className="inline-flex min-h-9 flex-1 items-center justify-center rounded-xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white"
+        >
+          የተሳታፊዎች ዝርዝር
+        </Link>
+        <Link
+          href="/"
+          prefetch={false}
+          className="inline-flex min-h-9 flex-1 items-center justify-center rounded-xl bg-[#FACC15] px-3 text-xs font-extrabold text-[#064E3B] transition hover:bg-[#EAB308]"
+        >
+          ሌሎች ክፍት ዕጣዎች
+        </Link>
+      </div>
     </article>
   );
 }
 
 async function HomeLotteryList() {
-  const { lotteries, takenCounts, error } = await loadHomeLotteries();
+  const { active, closed, takenCounts, error } = await loadHomeLotteries();
 
   if (error) {
     return (
@@ -236,7 +423,7 @@ async function HomeLotteryList() {
     );
   }
 
-  if (lotteries.length === 0) {
+  if (active.length === 0 && closed.length === 0) {
     return (
       <div className="rounded-3xl bg-white p-8 text-center text-sm font-medium text-[#6B7280] shadow-sm ring-1 ring-[#064E3B]/10">
         በአሁኑ ጊዜ ክፍት የሆነ ዕጣ የለም። (No active lotteries right now.)
@@ -245,9 +432,9 @@ async function HomeLotteryList() {
   }
 
   const featuredLottery =
-    lotteries.find((lottery) => lottery.is_featured) ?? lotteries[0] ?? null;
+    active.find((lottery) => lottery.is_featured) ?? active[0] ?? null;
   const secondaryLotteries = featuredLottery
-    ? lotteries.filter((lottery) => lottery.id !== featuredLottery.id)
+    ? active.filter((lottery) => lottery.id !== featuredLottery.id)
     : [];
 
   return (
@@ -269,6 +456,25 @@ async function HomeLotteryList() {
             />
           ))}
         </div>
+      )}
+
+      {active.length === 0 && (
+        <div className="rounded-3xl bg-white p-6 text-center text-sm font-medium text-[#6B7280] shadow-sm ring-1 ring-[#064E3B]/10">
+          በአሁኑ ጊዜ ክፍት የሆነ ዕጣ የለም። (No active lotteries right now.)
+        </div>
+      )}
+
+      {closed.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold tracking-wide text-[#6B7280]">
+            የተዘጉ ዕጣዎች (Closed lotteries)
+          </h3>
+          <div className="grid gap-4 md:grid-cols-2">
+            {closed.map((lottery) => (
+              <ClosedLotteryCard key={String(lottery.id)} lottery={lottery} />
+            ))}
+          </div>
+        </section>
       )}
     </>
   );
@@ -314,19 +520,52 @@ function HomeLotteriesSkeleton() {
   );
 }
 
-export default function Home() {
+async function HomeHero() {
+  const settings = await loadSiteSettings();
+
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="space-y-4">
+      {settings.announcement_banner && (
+        <div
+          role="status"
+          className="rounded-2xl border border-[#FACC15]/50 bg-[#FFFBEB] px-4 py-3 text-center text-sm font-semibold text-[#92400E]"
+        >
+          📢 {settings.announcement_banner}
+        </div>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-[#111827] sm:text-3xl">
-            ዕድልህን ዛሬ ቁረጥ
+            {settings.hero_title}
           </h1>
-          <p className="mt-1 text-sm text-[#6B7280]">
-            የሚፈልጉትን ቁጥር ይምረጡና በ Telebirr ወይም በባንክ በቀላሉ ይክፈሉ
-          </p>
+          <p className="mt-1 text-sm text-[#6B7280]">{settings.hero_subtitle}</p>
         </div>
       </div>
+    </div>
+  );
+}
+
+function HomeHeroFallback() {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <h1 className="text-2xl font-extrabold tracking-tight text-[#111827] sm:text-3xl">
+          {DEFAULT_SITE_SETTINGS.hero_title}
+        </h1>
+        <p className="mt-1 text-sm text-[#6B7280]">
+          {DEFAULT_SITE_SETTINGS.hero_subtitle}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export default function Home() {
+  return (
+    <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+      <Suspense fallback={<HomeHeroFallback />}>
+        <HomeHero />
+      </Suspense>
 
       <section aria-labelledby="active-lottery-heading" className="space-y-5">
         <h2 id="active-lottery-heading" className="sr-only">

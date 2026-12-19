@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import TrophyIcon from "@/components/trophy-icon";
 import CheckoutModal from "@/components/checkout-modal";
+import { siteConfig } from "@/config/site";
 import {
   daysUntilDrawAmharic,
   formatDrawDate,
@@ -31,6 +32,22 @@ function statusNoticeAmharic(status: string) {
       return "ይህ ዕጣ ተጠናቋል። (This lottery is completed.)";
     default:
       return "ይህ ዕጣ ተዘግቷል። (This lottery is closed.)";
+  }
+}
+
+// Short Amharic pill shown next to the countdown for non-open lotteries.
+function statusBadge(status: string): { label: string; tone: string } | null {
+  switch (status.toLowerCase()) {
+    case "draft":
+      return { label: "ረቂቅ", tone: "bg-white/15 text-[#D1FAE5]" };
+    case "paused":
+      return { label: "ለጊዜው ቆሟል", tone: "bg-[#FACC15] text-[#064E3B]" };
+    case "sold_out":
+      return { label: "ተሸጦ አለቀ", tone: "bg-[#B45309] text-white" };
+    case "completed":
+      return { label: "ተጠናቋል", tone: "bg-white/15 text-[#D1FAE5]" };
+    default:
+      return null;
   }
 }
 
@@ -151,7 +168,7 @@ export default function LotteryPicker({
         supabase
           .from("lotteries")
           .select(
-            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, is_featured, is_archived, live_url, max_tickets_per_order, created_at",
+            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_archived, live_url, max_tickets_per_order, created_at",
           )
           .eq("id", databaseId)
           .maybeSingle(),
@@ -271,6 +288,11 @@ export default function LotteryPicker({
     );
   }
 
+  const status = lottery.status.toLowerCase();
+  const isCompleted = status === "completed";
+  const isSoldOut = status === "sold_out";
+  const badge = statusBadge(lottery.status);
+
   return (
     <>
       <main
@@ -292,13 +314,24 @@ export default function LotteryPicker({
                 {lottery.title}
               </h1>
             </div>
-            <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-2.5 py-1 text-[11px] font-bold text-white sm:text-xs">
-              {daysUntilDrawAmharic(
-                lottery.draw_date,
-                lottery.draw_time,
-                lottery.status,
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              {badge && (
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${badge.tone}`}
+                >
+                  {badge.label}
+                </span>
               )}
-            </span>
+              {!isCompleted && (
+                <span className="inline-flex items-center rounded-full bg-[#DC2626] px-2.5 py-1 text-[11px] font-bold text-white sm:text-xs">
+                  {daysUntilDrawAmharic(
+                    lottery.draw_date,
+                    lottery.draw_time,
+                    lottery.status,
+                  )}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="mt-1.5 text-center">
@@ -363,6 +396,84 @@ export default function LotteryPicker({
             {statusNotice}
           </p>
         )}
+
+        {isCompleted &&
+          (lottery.winner_ticket_number !== null ||
+            lottery.winner_phone_masked ||
+            lottery.winner_video_url) && (
+            <section className="mb-2.5 rounded-3xl border border-[#FACC15]/50 bg-[#FFFBEB] p-4 sm:p-5">
+              <p className="text-sm font-extrabold text-[#92400E]">
+                🏆 አሸናፊ (Winner)
+              </p>
+              <dl className="mt-3 space-y-1.5 text-sm text-[#374151]">
+                {lottery.winner_ticket_number !== null && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="font-medium text-[#6B7280]">የዕጣ ቁጥር</dt>
+                    <dd className="font-mono font-extrabold">
+                      {lottery.winner_ticket_number}
+                    </dd>
+                  </div>
+                )}
+                {lottery.winner_phone_masked && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="font-medium text-[#6B7280]">ስልክ</dt>
+                    <dd className="font-mono font-extrabold">
+                      {lottery.winner_phone_masked}
+                    </dd>
+                  </div>
+                )}
+                {lottery.drawn_at && (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="font-medium text-[#6B7280]">
+                      የተወጣበት ጊዜ
+                    </dt>
+                    <dd className="font-semibold">
+                      {formatDrawDate(lottery.drawn_at)}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              {lottery.winner_video_url && (
+                <a
+                  href={lottery.winner_video_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 flex min-h-10 items-center justify-center gap-1.5 rounded-2xl bg-[#0B6B46] px-4 text-sm font-bold text-white transition hover:bg-[#064E3B]"
+                >
+                  🎥 የአሸናፊውን ስርጭት ይመልከቱ
+                </a>
+              )}
+            </section>
+          )}
+
+        {(isCompleted || isSoldOut) && (
+          <div className="mb-2.5 flex flex-wrap items-center gap-2">
+            <Link
+              href="/"
+              className="inline-flex min-h-10 flex-1 items-center justify-center rounded-2xl bg-[#FACC15] px-4 text-sm font-extrabold text-[#064E3B] transition hover:bg-[#EAB308]"
+            >
+              ሌሎች ክፍት ዕጣዎች
+            </Link>
+            <a
+              href={siteConfig.telegramUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-10 flex-1 items-center justify-center rounded-2xl border border-[#064E3B]/15 bg-white px-4 text-sm font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white"
+            >
+              Telegram
+            </a>
+          </div>
+        )}
+
+        <div className="mb-2.5 flex justify-center">
+          <Link
+            href={`/lotteries/${lottery.id}/participants`}
+            prefetch={false}
+            className="text-xs font-bold text-[#0B6B46] underline-offset-2 hover:underline"
+          >
+            የተሳታፊዎች ዝርዝር (Participants)
+          </Link>
+        </div>
 
         {mode === "numbers" ? (
           <section

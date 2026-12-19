@@ -120,7 +120,9 @@ export async function POST(request: Request) {
       lotteryIds.length > 0
         ? await supabase
             .from("lotteries")
-            .select("id, title, status, draw_date")
+            .select(
+              "id, title, status, draw_date, winner_ticket_number, winner_phone_masked",
+            )
             .in("id", lotteryIds)
         : { data: [], error: null };
     if (lotteriesError) {
@@ -148,6 +150,8 @@ export async function POST(request: Request) {
           lottery_title: lottery?.title ?? `Lottery ${order.lottery_id}`,
           lottery_status: lottery?.status ?? "unknown",
           draw_date: lottery?.draw_date ?? "",
+          winner_ticket_number: lottery?.winner_ticket_number ?? null,
+          winner_phone_masked: lottery?.winner_phone_masked ?? "",
           tickets: orderTickets,
         };
       }),

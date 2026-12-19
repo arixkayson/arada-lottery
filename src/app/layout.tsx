@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import Link from "next/link";
 import { Geist_Mono, Inter, Noto_Sans_Ethiopic } from "next/font/google";
 import "./globals.css";
 import SiteHeader from "@/components/site-header";
 import TrophyIcon from "@/components/trophy-icon";
 import { siteConfig } from "@/lib/site-config";
+import { loadSiteSettings } from "@/lib/site-settings";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -26,6 +29,149 @@ export const metadata: Metadata = {
   description: "Buy lottery tickets online with አራዳ Digital Lottery.",
 };
 
+function ContactBar({
+  telegramUrl,
+  supportPhone,
+}: {
+  telegramUrl: string;
+  supportPhone: string;
+}) {
+  return (
+    <div className="bg-[#064E3B] px-4 py-2.5 text-white">
+      <div className="mx-auto grid max-w-5xl grid-cols-2 items-stretch gap-2.5">
+        <a
+          href={telegramUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#D1FAE5] transition hover:border-[#FACC15]/50 hover:bg-white/15 hover:text-white"
+        >
+          <svg
+            aria-hidden="true"
+            className="size-4 shrink-0 text-[#FACC15]"
+            fill="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path d="M21.7 4.3a1 1 0 0 0-1.04-.17L2.9 11.02a1.2 1.2 0 0 0 .1 2.26l4.37 1.48 1.65 5.06a1.2 1.2 0 0 0 2.08.4l2.51-3.12 4.68 3.42a1.2 1.2 0 0 0 1.88-.72l2.2-14.4a1 1 0 0 0-.67-1.1ZM9.1 14.35l8.4-6.73-6.94 8.3-.35 2.44-1.11-3.4Zm8.98 5.23-5.01-3.67 5.66-6.77-1.65 10.44Z" />
+          </svg>
+          Join Telegram
+        </a>
+        <a
+          href={`tel:${supportPhone}`}
+          className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-[#A7F3D0]/25 bg-[#084C3A] px-2.5 py-1.5 text-center transition-colors hover:border-[#FACC15]/50 hover:bg-[#0B6B46]"
+          aria-label={`Call Support at ${supportPhone}`}
+        >
+          <span className="text-[10px] font-medium leading-none text-[#A7F3D0]">
+            ጥያቄ አለዎት? / Support
+          </span>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold leading-none text-white">
+            <svg
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-[#FACC15]"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <path
+                d="M5 4h3l2 5-2 1.5a15 15 0 0 0 5.5 5.5L17 14l3 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.8"
+              />
+            </svg>
+            {supportPhone}
+          </span>
+        </a>
+      </div>
+    </div>
+  );
+}
+
+async function SiteContactBar() {
+  const settings = await loadSiteSettings();
+  return (
+    <ContactBar
+      telegramUrl={settings.telegram_url}
+      supportPhone={settings.support_phone}
+    />
+  );
+}
+
+function SiteFooterContent({
+  telegramUrl,
+  supportPhone,
+}: {
+  telegramUrl: string;
+  supportPhone: string;
+}) {
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 px-5 py-8 text-center sm:px-6">
+      <div className="flex items-center justify-center gap-3">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-[#0B6B46] ring-1 ring-white/15">
+          <TrophyIcon className="size-6 text-[#FACC15]" />
+        </span>
+        <div className="text-left">
+          <span className="block text-base font-extrabold tracking-wide text-white">
+            አራዳ
+          </span>
+          <span className="block text-[11px] font-semibold tracking-wider text-[#A7F3D0]">
+            DIGITAL LOTTERY
+          </span>
+        </div>
+      </div>
+      <nav
+        aria-label="Footer navigation"
+        className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm"
+      >
+        <Link
+          href="/"
+          className="font-medium text-white transition hover:text-[#FACC15]"
+        >
+          መነሻ (Home)
+        </Link>
+        <Link
+          href="/winners"
+          className="font-medium text-[#A7F3D0] transition hover:text-[#FACC15]"
+        >
+          አሸናፊዎች (Winners)
+        </Link>
+        <Link
+          href="/my-tickets"
+          className="font-medium text-[#A7F3D0] transition hover:text-[#FACC15]"
+        >
+          የእኔ ቲኬቶች
+        </Link>
+      </nav>
+      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm">
+        <a
+          className="font-medium text-white transition hover:text-[#FACC15]"
+          href={`tel:${supportPhone}`}
+        >
+          {supportPhone}
+        </a>
+        <a
+          className="font-medium text-[#A7F3D0] transition hover:text-[#FACC15]"
+          href={telegramUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Telegram
+        </a>
+      </div>
+      <p className="text-xs text-[#A7F3D0]/80">© 2026 አራዳ Digital Lottery</p>
+    </div>
+  );
+}
+
+async function SiteFooter() {
+  const settings = await loadSiteSettings();
+  return (
+    <SiteFooterContent
+      telegramUrl={settings.telegram_url}
+      supportPhone={settings.support_phone}
+    />
+  );
+}
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -33,89 +179,29 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${inter.variable} ${notoSansEthiopic.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-[#EBF1EE] text-[#111827]">
-        <div className="bg-[#064E3B] px-4 py-2.5 text-white">
-          <div className="mx-auto grid max-w-5xl grid-cols-2 items-stretch gap-2.5">
-            <a
-              href={siteConfig.telegramUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#D1FAE5] transition hover:border-[#FACC15]/50 hover:bg-white/15 hover:text-white"
-            >
-              <svg
-                aria-hidden="true"
-                className="size-4 shrink-0 text-[#FACC15]"
-                fill="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path d="M21.7 4.3a1 1 0 0 0-1.04-.17L2.9 11.02a1.2 1.2 0 0 0 .1 2.26l4.37 1.48 1.65 5.06a1.2 1.2 0 0 0 2.08.4l2.51-3.12 4.68 3.42a1.2 1.2 0 0 0 1.88-.72l2.2-14.4a1 1 0 0 0-.67-1.1ZM9.1 14.35l8.4-6.73-6.94 8.3-.35 2.44-1.11-3.4Zm8.98 5.23-5.01-3.67 5.66-6.77-1.65 10.44Z" />
-              </svg>
-              Join Telegram
-            </a>
-            <a
-              href={`tel:${siteConfig.supportPhone}`}
-              className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-[#A7F3D0]/25 bg-[#084C3A] px-2.5 py-1.5 text-center transition-colors hover:border-[#FACC15]/50 hover:bg-[#0B6B46]"
-              aria-label={`Call Support at ${siteConfig.supportPhone}`}
-            >
-              <span className="text-[10px] font-medium leading-none text-[#A7F3D0]">
-                ጥያቄ አለዎት? / Support
-              </span>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold leading-none text-white">
-                <svg
-                  aria-hidden="true"
-                  className="size-3.5 shrink-0 text-[#FACC15]"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    d="M5 4h3l2 5-2 1.5a15 15 0 0 0 5.5 5.5L17 14l3 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"
-                    stroke="currentColor"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="1.8"
-                  />
-                </svg>
-                {siteConfig.supportPhone}
-              </span>
-            </a>
-          </div>
-        </div>
+        <Suspense
+          fallback={
+            <ContactBar
+              telegramUrl={siteConfig.telegramUrl}
+              supportPhone={siteConfig.supportPhone}
+            />
+          }
+        >
+          <SiteContactBar />
+        </Suspense>
         <SiteHeader />
         <div className="flex flex-1 flex-col">{children}</div>
         <footer className="bg-[#064E3B] text-[#D1FAE5]">
-          <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 px-5 py-8 text-center sm:px-6">
-            <div className="flex items-center justify-center gap-3">
-              <span className="flex size-11 items-center justify-center rounded-xl bg-[#0B6B46] ring-1 ring-white/15">
-                <TrophyIcon className="size-6 text-[#FACC15]" />
-              </span>
-              <div className="text-left">
-                <span className="block text-base font-extrabold tracking-wide text-white">
-                  አራዳ
-                </span>
-                <span className="block text-[11px] font-semibold tracking-wider text-[#A7F3D0]">
-                  DIGITAL LOTTERY
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm">
-              <a
-                className="font-medium text-white transition hover:text-[#FACC15]"
-                href={`tel:${siteConfig.supportPhone}`}
-              >
-                {siteConfig.supportPhone}
-              </a>
-              <a
-                className="font-medium text-[#A7F3D0] transition hover:text-[#FACC15]"
-                href={siteConfig.telegramUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Telegram
-              </a>
-            </div>
-            <p className="text-xs text-[#A7F3D0]/80">
-              © 2026 አራዳ Digital Lottery
-            </p>
-          </div>
+          <Suspense
+            fallback={
+              <SiteFooterContent
+                telegramUrl={siteConfig.telegramUrl}
+                supportPhone={siteConfig.supportPhone}
+              />
+            }
+          >
+            <SiteFooter />
+          </Suspense>
         </footer>
       </body>
     </html>

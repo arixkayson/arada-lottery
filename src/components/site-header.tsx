@@ -105,6 +105,14 @@ export default function SiteHeader() {
           </span>
 
           <Link
+            href="/winners"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-3.5 py-2 text-xs font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:text-sm"
+          >
+            <TrophyIcon className="size-4 text-[#0B6B46]" />
+            <span>አሸናፊዎች</span>
+          </Link>
+
+          <Link
             href="/my-tickets"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-3.5 py-2 text-xs font-bold text-[#064E3B] shadow-xs transition hover:border-[#0B6B46] hover:bg-[#064E3B] hover:text-white sm:text-sm"
           >
@@ -208,6 +216,13 @@ export default function SiteHeader() {
             className="rounded-xl px-3 py-2.5 text-sm font-semibold text-[#111827] transition hover:bg-[#EBF1EE] hover:text-[#064E3B]"
           >
             Home / መነሻ
+          </Link>
+          <Link
+            href="/winners"
+            onClick={() => setMenuOpen(false)}
+            className="rounded-xl px-3 py-2.5 text-sm font-semibold text-[#111827] transition hover:bg-[#EBF1EE] hover:text-[#064E3B]"
+          >
+            አሸናፊዎች (Winners)
           </Link>
           <Link
             href="/my-tickets"
