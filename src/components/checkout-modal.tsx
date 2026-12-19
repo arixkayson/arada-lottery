@@ -798,6 +798,9 @@ export default function CheckoutModal({
                   የክፍያ ደረሰኝ (Screenshot){" "}
                   <span className="font-normal text-[#6B7280]">(Optional)</span>
                 </p>
+                <p className="mb-2 text-sm font-medium text-red-600">
+                  * እባክዎን የክፍያ ደረሰኙን (Screenshot) እዚህ ያስገቡ (ግዴታ)
+                </p>
                 <input
                   ref={receiptInputRef}
                   type="file"

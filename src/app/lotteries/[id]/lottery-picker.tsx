@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import TicketStubDivider from "@/components/ticket-stub-divider";
 import TrophyIcon from "@/components/trophy-icon";
@@ -89,31 +89,6 @@ function GridIcon({ className }: { className?: string }) {
   );
 }
 
-function SearchIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="size-5 text-[#6B7280]"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        cx="10.8"
-        cy="10.8"
-        r="6.8"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      />
-      <path
-        d="m16 16 4.5 4.5"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.8"
-      />
-    </svg>
-  );
-}
-
 function ChevronIcon({ expanded }: { expanded: boolean }) {
   return (
     <svg
@@ -140,7 +115,6 @@ export default function LotteryPicker({
 }) {
   const [mode, setMode] = useState<ViewMode>("numbers");
   const [filter, setFilter] = useState<TicketFilter>("all");
-  const [search, setSearch] = useState("");
   const [selectedNumbers, setSelectedNumbers] = useState<number[]>([]);
   const [selectionExpanded, setSelectionExpanded] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -160,15 +134,23 @@ export default function LotteryPicker({
       const databaseId = /^\d+$/.test(lotteryId)
         ? Number(lotteryId)
         : lotteryId;
-      const { data: lotteryData, error: lotteryError } = await supabase
-        .from("lotteries")
-        .select(
-          "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, winning_ticket, created_at",
-        )
-        .eq("id", databaseId)
-        .maybeSingle();
+      const [lotteryResult, ticketsResult] = await Promise.all([
+        supabase
+          .from("lotteries")
+          .select(
+            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, winning_ticket, created_at",
+          )
+          .eq("id", databaseId)
+          .maybeSingle(),
+        supabase
+          .from("tickets")
+          .select("ticket_number")
+          .eq("lottery_id", databaseId)
+          .neq("status", "rejected"),
+      ]);
 
       if (cancelled) return;
+      const { data: lotteryData, error: lotteryError } = lotteryResult;
       if (lotteryError) {
         setLoadError("Lottery details could not be loaded.");
         setLoading(false);
@@ -187,13 +169,7 @@ export default function LotteryPicker({
         return;
       }
 
-      const { data: tickets, error: ticketsError } = await supabase
-        .from("tickets")
-        .select("ticket_number")
-        .eq("lottery_id", lotteryData.id)
-        .neq("status", "rejected");
-
-      if (cancelled) return;
+      const { data: tickets, error: ticketsError } = ticketsResult;
       if (ticketsError) {
         setLoadError("Ticket availability could not be loaded.");
         setLoading(false);
@@ -214,39 +190,53 @@ export default function LotteryPicker({
   }, [lotteryId]);
 
   const ticketPrice = lottery?.ticket_price ?? 0;
-  const ticketNumbers = lottery
-    ? Array.from(
-        { length: Math.max(lottery.total_tickets, 0) },
-        (_, index) => index + 1,
-      )
-    : [];
-  const availableTicketCount = ticketNumbers.filter(
-    (number) =>
-      !soldTicketNumbers.has(
-        formatTicketNumber(number, lottery?.prefix ?? ""),
-      ),
-  ).length;
+  const ticketNumbers = useMemo(
+    () =>
+      lottery
+        ? Array.from(
+            { length: Math.max(lottery.total_tickets, 0) },
+            (_, index) => index + 1,
+          )
+        : [],
+    [lottery?.total_tickets],
+  );
+  const selectedNumberSet = useMemo(
+    () => new Set(selectedNumbers),
+    [selectedNumbers],
+  );
+  const availableTicketCount = useMemo(
+    () =>
+      ticketNumbers.filter(
+        (number) =>
+          !soldTicketNumbers.has(
+            formatTicketNumber(number, lottery?.prefix ?? ""),
+          ),
+      ).length,
+    [lottery?.prefix, soldTicketNumbers, ticketNumbers],
+  );
+  const matchingTickets = useMemo(
+    () =>
+      ticketNumbers.filter((number) => {
+        const isSold = lottery
+          ? soldTicketNumbers.has(formatTicketNumber(number, lottery.prefix))
+          : true;
+        const isSelected = selectedNumberSet.has(number);
 
-  const matchingTickets = ticketNumbers.filter((number) => {
-    const isSold = lottery
-      ? soldTicketNumbers.has(formatTicketNumber(number, lottery.prefix))
-      : true;
-    const isSelected = selectedNumbers.includes(number);
-    const matchesSearch = formatTicketNumber(number, lottery?.prefix ?? "")
-      .toLowerCase()
-      .includes(search.trim().toLowerCase());
-
-    if (filter === "available" && isSold) return false;
-    if (filter === "selected" && !isSelected) return false;
-    return matchesSearch;
-  });
+        if (filter === "available" && isSold) return false;
+        if (filter === "selected" && !isSelected) return false;
+        return true;
+      }),
+    [
+      filter,
+      lottery?.prefix,
+      selectedNumberSet,
+      soldTicketNumbers,
+      ticketNumbers,
+    ],
+  );
 
   function changeFilter(nextFilter: TicketFilter) {
     setFilter(nextFilter);
-  }
-
-  function changeSearch(value: string) {
-    setSearch(value);
   }
 
   function toggleTicket(number: number) {
@@ -354,7 +344,7 @@ export default function LotteryPicker({
               <button
                 type="button"
                 onClick={() => setMode("prizes")}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
+                className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-5 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
               >
                 <TrophyIcon className="size-4" />
                 ሽልማቶች
@@ -363,20 +353,6 @@ export default function LotteryPicker({
             <p className="mb-4 text-sm text-[#6B7280]">
               መጫወት የሚፈልጉትን ቲኬት ቁጥሮች ይምረጡ።
             </p>
-
-            <label className="relative block">
-              <span className="sr-only">Search ticket numbers</span>
-              <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
-                <SearchIcon />
-              </span>
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => changeSearch(event.target.value)}
-                placeholder="ቁጥር ይፈልጉ (ለምሳሌ: 007)"
-                className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-11 pr-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
-              />
-            </label>
 
             <div
               aria-label="Filter tickets"
@@ -433,11 +409,11 @@ export default function LotteryPicker({
                           isSold ? ", sold" : isSelected ? ", selected" : ""
                         }`}
                         onClick={() => toggleTicket(number)}
-                        className={`flex aspect-square min-h-0 items-center justify-center rounded-full border text-xs transition sm:text-sm ${
+                        className={`flex min-h-11 min-w-0 items-center justify-center rounded-xl border px-1.5 py-2 text-xs transition shadow-xs sm:min-h-12 sm:text-sm ${
                           isSold
                             ? "cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400"
                             : isSelected
-                              ? "border-[#FACC15] bg-[#FACC15] font-extrabold text-[#064E3B] shadow-sm ring-2 ring-[#064E3B]/20"
+                              ? "border-[#064E3B] bg-[#064E3B] font-extrabold text-white ring-2 ring-[#064E3B]/20"
                               : "border-[#064E3B]/15 bg-[#F7FAF8] font-bold text-[#111827] hover:border-[#0B6B46] hover:bg-[#D1FAE5]/30"
                         }`}
                       >

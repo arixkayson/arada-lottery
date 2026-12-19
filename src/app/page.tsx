@@ -298,6 +298,7 @@ export default function Home() {
 
                     <Link
                       href={`/lotteries/${featuredLottery.id}`}
+                      prefetch={true}
                       className="mt-4 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
                     >
                       <span>ቁጥር ምረጥ</span>
@@ -365,6 +366,7 @@ export default function Home() {
 
                       <Link
                         href={`/lotteries/${lottery.id}`}
+                        prefetch={true}
                         className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#0B6B46] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#064E3B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46]"
                       >
                         <span>ቁጥር ምረጥ</span>
