@@ -563,40 +563,42 @@ export default function CheckoutModal({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-2xl flex-1 space-y-5 px-4 py-6 pb-12 sm:px-6">
+        <main className="mx-auto w-full max-w-2xl flex-1 space-y-3 px-3 py-4 pb-8 sm:space-y-5 sm:px-6 sm:py-6 sm:pb-12">
           <h1
             id="checkout-heading"
-            className="text-2xl font-extrabold tracking-tight text-[#111827] sm:text-3xl"
+            className="text-xl font-extrabold tracking-tight text-[#111827] sm:text-3xl"
           >
             ክፍያ እና ማረጋገጫ
           </h1>
 
           {/* Order Summary Hero Card */}
-          <section className="rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/15 sm:p-6">
+          <section className="rounded-3xl bg-[#064E3B] p-3 text-white shadow-lg shadow-[#064E3B]/15 sm:p-6">
             <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-sm font-bold text-white ring-1 ring-white/15">
+              <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold text-white ring-1 ring-white/15 sm:px-3 sm:text-sm">
                 <span
                   aria-hidden="true"
                   className="size-2 rounded-full bg-[#FACC15]"
                 />
-                {lotteryTitle || `ዕጣ #${lotteryId}`}
+                <span className="truncate">
+                  {lotteryTitle || `ዕጣ #${lotteryId}`}
+                </span>
               </span>
               {urgencyBadge && (
-                <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-3 py-1 text-xs font-bold text-white">
+                <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-2.5 py-1 text-[11px] font-bold text-white sm:px-3 sm:text-xs">
                   {urgencyBadge}
                 </span>
               )}
             </div>
 
-            <div className="mt-5">
+            <div className="mt-3 sm:mt-5">
               <p className="text-xs font-semibold text-[#A7F3D0]">
                 የተመረጡ ቁጥሮች:
               </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
+              <div className="mt-1.5 flex flex-wrap gap-1.5 sm:mt-2.5 sm:gap-2">
                 {selectedTickets.map((ticket) => (
                   <span
                     key={ticket}
-                    className="inline-flex h-10 min-w-10 items-center justify-center rounded-full bg-[#FACC15] px-3 font-mono text-sm font-extrabold text-[#064E3B] shadow-xs"
+                    className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-[#FACC15] px-2.5 font-mono text-xs font-extrabold text-[#064E3B] shadow-xs sm:h-10 sm:min-w-10 sm:px-3 sm:text-sm"
                   >
                     {ticket}
                   </span>
@@ -604,32 +606,32 @@ export default function CheckoutModal({
               </div>
             </div>
 
-            <div className="mt-5 flex items-end justify-between gap-3 border-t border-white/15 pt-4">
+            <div className="mt-3 flex items-end justify-between gap-3 border-t border-white/15 pt-2.5 sm:mt-5 sm:pt-4">
               <div>
                 <p className="text-xs font-semibold text-[#A7F3D0]">
                   ጠቅላላ ክፍያ:
                 </p>
-                <p className="mt-1 text-2xl font-extrabold text-[#FACC15] sm:text-3xl">
+                <p className="mt-0.5 text-xl font-extrabold text-[#FACC15] sm:mt-1 sm:text-3xl">
                   {totalAmount.toLocaleString()} ብር
                 </p>
               </div>
-              <p className="text-sm font-semibold text-[#D1FAE5]">
+              <p className="text-xs font-semibold text-[#D1FAE5] sm:text-sm">
                 ({selectedTickets.length}{" "}
                 {selectedTickets.length === 1 ? "ቲኬት" : "ቲኬቶች"})
               </p>
             </div>
           </section>
 
-          <form onSubmit={confirmPayment} className="space-y-5">
+          <form onSubmit={confirmPayment} className="space-y-3 sm:space-y-5">
             {/* Customer Info Card */}
-            <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
-              <h2 className="text-base font-extrabold text-[#111827] sm:text-lg">
+            <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
+              <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
                 የደንበኛ መረጃ
               </h2>
 
-              <div className="mt-4 space-y-4">
+              <div className="mt-3 space-y-2.5 sm:mt-4 sm:space-y-4">
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                  <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
                     ሙሉ ስም
                   </span>
                   <div className="relative">
@@ -645,13 +647,13 @@ export default function CheckoutModal({
                       onChange={(event) => setFullName(event.target.value)}
                       disabled={submitting}
                       required
-                      className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-11 pr-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+                      className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-10 pr-3 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:pl-11 sm:pr-4"
                     />
                   </div>
                 </label>
 
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                  <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
                     ስልክ ቁጥር
                   </span>
                   <div className="relative">
@@ -667,7 +669,7 @@ export default function CheckoutModal({
                       onChange={(event) => setPhoneNumber(event.target.value)}
                       disabled={submitting}
                       required
-                      className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-11 pr-4 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+                      className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] pl-10 pr-3 text-sm font-medium text-[#111827] outline-none transition placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:pl-11 sm:pr-4"
                     />
                   </div>
                 </label>
@@ -675,12 +677,12 @@ export default function CheckoutModal({
             </section>
 
             {/* Payment Method & Receipt Upload Card */}
-            <section className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
-              <h2 className="text-base font-extrabold text-[#111827] sm:text-lg">
+            <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
+              <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
                 የክፍያ አማራጭ
               </h2>
 
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-3">
                 {(Object.keys(paymentMethods) as PaymentMethod[]).map(
                   (method) => {
                     const option = paymentMethods[method];
@@ -708,7 +710,7 @@ export default function CheckoutModal({
                             setCopyError("");
                           }
                         }}
-                        className={`relative flex cursor-pointer flex-col justify-between rounded-2xl border-2 p-4 transition ${
+                        className={`relative flex min-w-0 cursor-pointer flex-col justify-between rounded-2xl border-2 p-2.5 transition sm:p-4 ${
                           isActive
                             ? "border-[#0B6B46] bg-[#D1FAE5]/25 shadow-xs"
                             : "border-[#064E3B]/10 bg-[#F9FBFA] hover:border-[#0B6B46]/40"
@@ -717,34 +719,34 @@ export default function CheckoutModal({
                         {isActive && (
                           <span
                             aria-label="Selected"
-                            className="absolute top-3 right-3 flex size-6 items-center justify-center rounded-full bg-[#0B6B46] shadow-xs"
+                            className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-[#0B6B46] shadow-xs sm:top-3 sm:right-3 sm:size-6"
                           >
                             <CheckIcon />
                           </span>
                         )}
 
-                        <div className="flex items-center gap-3 pr-7">
-                          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/5">
+                        <div className="flex min-w-0 items-center gap-2 pr-5 sm:gap-3 sm:pr-7">
+                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white p-1 ring-1 ring-black/5 sm:size-10 sm:rounded-xl sm:p-1.5">
                             <Image
                               src={option.logo}
                               alt={`${option.title} logo`}
                               width={28}
                               height={28}
-                              className="size-7 object-contain"
+                              className="size-6 object-contain sm:size-7"
                             />
                           </span>
                           <div className="min-w-0">
-                            <p className="text-sm font-extrabold text-[#111827]">
+                            <p className="line-clamp-2 text-[11px] leading-tight font-extrabold text-[#111827] sm:text-sm">
                               {option.title}
                             </p>
-                            <p className="truncate text-[11px] font-medium text-[#6B7280]">
+                            <p className="truncate text-[9px] leading-tight font-medium text-[#6B7280] sm:text-[11px]">
                               {option.accountName}
                             </p>
                           </div>
                         </div>
 
-                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#064E3B]/10 pt-3">
-                          <p className="font-mono text-sm font-bold tracking-wide text-[#064E3B]">
+                        <div className="mt-2 flex min-w-0 flex-col items-stretch gap-1.5 border-t border-[#064E3B]/10 pt-2 sm:mt-3 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:pt-3">
+                          <p className="break-all font-mono text-[10px] leading-tight font-bold tracking-wide text-[#064E3B] sm:text-sm">
                             {option.destination}
                           </p>
                           <button
@@ -754,7 +756,7 @@ export default function CheckoutModal({
                               event.stopPropagation();
                               void copyDestination(method);
                             }}
-                            className="shrink-0 rounded-xl border border-[#0B6B46]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#0B6B46] transition hover:bg-[#0B6B46] hover:text-white"
+                            className="min-h-7 shrink-0 rounded-lg border border-[#0B6B46]/30 bg-white px-1.5 py-1 text-[10px] leading-tight font-bold text-[#0B6B46] transition hover:bg-[#0B6B46] hover:text-white sm:min-h-0 sm:rounded-xl sm:px-3 sm:py-1.5 sm:text-xs"
                           >
                             {isCopied ? "ተቀድቷል ✓" : "ኮፒ አድርግ"}
                           </button>
@@ -771,13 +773,13 @@ export default function CheckoutModal({
                 </p>
               )}
 
-              <p className="mt-4 rounded-2xl bg-[#EBF1EE] px-4 py-3 text-xs leading-5 font-medium text-[#064E3B]">
-                ክፍያውን በቴሌብር ወይም በባንክ ከከፈሉ በኋላ ደረሰኙን (Screenshot) ከታች ያስገቡ።
+              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-snug font-medium text-amber-900 sm:mt-4">
+                ከላይ ያለውን ስልክ ወይም የባንክ አካውንት ኮፒ አድርገው በራስዎ ቴሌብር/ባንክ ገንዘቡን ይላኩ፤ ከዚያም ደረሰኙን (Screenshot) ከታች ያስገቡ።
               </p>
 
-              <div className="mt-4">
+              <div className="mt-3 sm:mt-4">
                 <label className="block">
-                  <span className="mb-1.5 block text-xs font-bold text-[#111827]">
+                  <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
                     የግብይት መለያ ቁጥር (Transaction Reference / Receipt ID)
                   </span>
                   <input
@@ -788,17 +790,17 @@ export default function CheckoutModal({
                     onChange={(event) => setReference(event.target.value)}
                     disabled={submitting}
                     required
-                    className="h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 font-mono text-sm font-medium text-[#111827] outline-none transition placeholder:font-sans placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
+                    className="h-10 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3 font-mono text-sm font-medium text-[#111827] outline-none transition placeholder:font-sans placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15 sm:h-12 sm:px-4"
                   />
                 </label>
               </div>
 
-              <div className="mt-4">
+              <div className="mt-3 sm:mt-4">
                 <p className="mb-2 text-xs font-bold text-[#111827]">
                   የክፍያ ደረሰኝ (Screenshot){" "}
                   <span className="font-normal text-[#6B7280]">(Optional)</span>
                 </p>
-                <p className="mb-2 text-sm font-medium text-red-600">
+                <p className="mb-2 text-xs leading-snug font-medium text-red-600 sm:text-sm">
                   * እባክዎን የክፍያ ደረሰኙን (Screenshot) እዚህ ያስገቡ (ግዴታ)
                 </p>
                 <input
@@ -817,7 +819,7 @@ export default function CheckoutModal({
                 />
 
                 {receiptFile ? (
-                  <div className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-[#0B6B46]/40 bg-[#D1FAE5]/25 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-2.5 rounded-2xl border-2 border-dashed border-[#0B6B46]/40 bg-[#D1FAE5]/25 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-4">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-[#064E3B]">
                         {receiptFile.name}
@@ -850,15 +852,15 @@ export default function CheckoutModal({
                     type="button"
                     onClick={() => receiptInputRef.current?.click()}
                     disabled={submitting}
-                    className="flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0B6B46]/30 bg-[#F7FAF8] px-4 py-6 text-center transition hover:border-[#0B6B46] hover:bg-[#D1FAE5]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46] disabled:opacity-50"
+                    className="flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0B6B46]/30 bg-[#F7FAF8] px-3 py-2.5 text-center transition hover:border-[#0B6B46] hover:bg-[#D1FAE5]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46] disabled:opacity-50 sm:px-4 sm:py-6"
                   >
-                    <span className="flex size-12 items-center justify-center rounded-full bg-[#D1FAE5]/60">
+                    <span className="flex size-9 items-center justify-center rounded-full bg-[#D1FAE5]/60 sm:size-12">
                       <UploadIcon />
                     </span>
-                    <span className="mt-3 text-sm font-bold text-[#111827]">
+                    <span className="mt-1.5 text-xs font-bold text-[#111827] sm:mt-3 sm:text-sm">
                       የክፍያ ደረሰኝ እዚህ ይጫኑ (Upload Screenshot)
                     </span>
-                    <span className="mt-1 text-xs font-medium text-[#6B7280]">
+                    <span className="mt-0.5 text-[11px] font-medium text-[#6B7280] sm:mt-1 sm:text-xs">
                       PNG, JPG እስከ 5MB
                     </span>
                   </button>
