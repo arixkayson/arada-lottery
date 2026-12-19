@@ -634,7 +634,7 @@ export default function CheckoutModal({
 
             <Link
               href="/my-tickets"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-[#EBF1EE]/70 px-3.5 py-2 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
+              className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#EBF1EE]/70 px-2.5 py-1 text-[11px] font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:px-3 sm:text-xs"
             >
               <TicketIcon />
               <span>የእኔ ቲኬቶች</span>
@@ -642,9 +642,9 @@ export default function CheckoutModal({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-2xl flex-1 space-y-2.5 px-3 py-3 pb-8 sm:space-y-4 sm:px-6 sm:py-5 sm:pb-12">
-          <nav aria-label="Checkout progress" className="pt-1">
-            <ol className="flex items-center gap-2 sm:gap-3">
+        <main className="mx-auto w-full max-w-2xl flex-1 space-y-2 px-3 py-2 pb-6 sm:px-6 sm:py-4 sm:pb-10">
+          <nav aria-label="Checkout progress">
+            <ol className="flex items-center gap-2">
               {(
                 [
                   [1, "1. መረጃዎ", "Your Info"],
@@ -654,10 +654,10 @@ export default function CheckoutModal({
                 const isActive = step === stepNumber;
                 const isDone = step > stepNumber;
                 return (
-                  <li key={stepNumber} className="flex flex-1 items-center gap-2 sm:gap-3">
+                  <li key={stepNumber} className="flex flex-1 items-center gap-1.5 sm:gap-2">
                     <span
                       aria-current={isActive ? "step" : undefined}
-                      className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold transition sm:size-8 sm:text-sm ${
+                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold transition sm:size-7 sm:text-xs ${
                         isActive
                           ? "bg-[#064E3B] text-[#FACC15] ring-2 ring-[#FACC15]/60"
                           : isDone
@@ -668,7 +668,7 @@ export default function CheckoutModal({
                       {isDone ? "✓" : stepNumber}
                     </span>
                     <span
-                      className={`text-xs font-extrabold sm:text-sm ${
+                      className={`text-[11px] font-extrabold sm:text-xs ${
                         isActive || isDone
                           ? "text-[#064E3B]"
                           : "text-[#6B7280]"
@@ -695,71 +695,66 @@ export default function CheckoutModal({
 
           <h1
             id="checkout-heading"
-            className="text-xl font-extrabold tracking-tight text-[#111827] sm:text-3xl"
+            className="text-lg font-extrabold tracking-tight text-[#111827] sm:text-2xl"
           >
             {step === 1 ? "የደንበኛ መረጃ" : "ክፍያ እና ማረጋገጫ"}
           </h1>
 
-          {/* Order Summary Hero Card */}
-          <section className="rounded-3xl bg-[#064E3B] p-3 text-white shadow-lg shadow-[#064E3B]/15 sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold text-white ring-1 ring-white/15 sm:px-3 sm:text-sm">
-                <span
-                  aria-hidden="true"
-                  className="size-2 rounded-full bg-[#FACC15]"
-                />
-                <span className="truncate">
-                  {lotteryTitle || `ዕጣ #${lotteryId}`}
-                </span>
-              </span>
-              {urgencyBadge && (
-                <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-2.5 py-1 text-[11px] font-bold text-white sm:px-3 sm:text-xs">
-                  {urgencyBadge}
-                </span>
-              )}
-            </div>
-
-            <div className="mt-3 sm:mt-5">
-              <p className="text-xs font-semibold text-[#A7F3D0]">
-                የተመረጡ ቁጥሮች:
-              </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5 sm:mt-2.5 sm:gap-2">
-                {selectedTickets.map((ticket) => (
+          {/* Slim order summary — Step 2 only */}
+          {step === 2 && (
+            <section className="rounded-2xl bg-[#064E3B] px-3 py-2 text-white shadow-md shadow-[#064E3B]/15">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex min-w-0 items-center gap-1.5 text-xs font-bold">
                   <span
-                    key={ticket}
-                    className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-[#FACC15] px-2.5 font-mono text-xs font-extrabold text-[#064E3B] shadow-xs sm:h-10 sm:min-w-10 sm:px-3 sm:text-sm"
-                  >
-                    {ticket}
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-[#FACC15]"
+                  />
+                  <span className="truncate">
+                    {lotteryTitle || `ዕጣ #${lotteryId}`}
                   </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-3 flex items-end justify-between gap-3 border-t border-white/15 pt-2.5 sm:mt-5 sm:pt-4">
-              <div>
-                <p className="text-xs font-semibold text-[#A7F3D0]">
-                  ጠቅላላ ክፍያ:
+                  {urgencyBadge && (
+                    <span className="shrink-0 rounded-full bg-[#DC2626] px-1.5 py-0.5 text-[9px] font-bold">
+                      {urgencyBadge}
+                    </span>
+                  )}
                 </p>
-                <p className="mt-0.5 text-xl font-extrabold text-[#FACC15] sm:mt-1 sm:text-3xl">
-                  {totalAmount.toLocaleString()} ብር
+                <div className="flex shrink-0 items-center gap-1">
+                  {selectedTickets.slice(0, 6).map((ticket) => (
+                    <span
+                      key={ticket}
+                      className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FACC15] px-1.5 font-mono text-[10px] font-extrabold text-[#064E3B]"
+                    >
+                      {ticket}
+                    </span>
+                  ))}
+                  {selectedTickets.length > 6 && (
+                    <span className="text-[10px] font-bold text-[#A7F3D0]">
+                      +{selectedTickets.length - 6}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="mt-1 flex items-center justify-between border-t border-white/15 pt-1">
+                <p className="text-sm font-extrabold text-[#FACC15]">
+                  ጠቅላላ: {totalAmount.toLocaleString()} ብር
+                </p>
+                <p className="text-[11px] font-semibold text-[#D1FAE5]">
+                  {selectedTickets.length}{" "}
+                  {selectedTickets.length === 1 ? "ቲኬት" : "ቲኬቶች"}
                 </p>
               </div>
-              <p className="text-xs font-semibold text-[#D1FAE5] sm:text-sm">
-                ({selectedTickets.length}{" "}
-                {selectedTickets.length === 1 ? "ቲኬት" : "ቲኬቶች"})
-              </p>
-            </div>
-          </section>
+            </section>
+          )}
 
           {step === 1 && (
             <>
               {/* Customer Info Card */}
-              <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
-                <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
+              <section className="rounded-3xl bg-white p-2.5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-5">
+                <h2 className="text-sm font-extrabold text-[#111827]">
                   የደንበኛ መረጃ
                 </h2>
 
-                <div className="mt-2 space-y-1.5 sm:mt-4 sm:space-y-4">
+                <div className="mt-1.5 space-y-1.5 sm:mt-3 sm:space-y-3">
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
                       ሙሉ ስም
@@ -818,7 +813,7 @@ export default function CheckoutModal({
               <button
                 type="button"
                 onClick={goToPaymentStep}
-                className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#064E3B] px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-[#0B6B46] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#064E3B]"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#064E3B] px-5 py-3 text-base font-extrabold text-white shadow-md transition hover:bg-[#0B6B46] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#064E3B]"
               >
                 <span>ቀጥል →</span>
               </button>
@@ -826,7 +821,7 @@ export default function CheckoutModal({
           )}
 
           {step === 2 && (
-          <form onSubmit={confirmPayment} className="space-y-2.5 sm:space-y-4">
+          <form onSubmit={confirmPayment} className="space-y-2 sm:space-y-3">
             <button
               type="button"
               onClick={() => {
@@ -834,18 +829,18 @@ export default function CheckoutModal({
                 setStep(1);
               }}
               disabled={submitting}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-4 text-sm font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white disabled:opacity-50"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#064E3B]/15 bg-white px-3 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white disabled:opacity-50"
             >
               ← ተመለስ
             </button>
 
             {/* Payment Method & Receipt Upload Card */}
-            <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
-              <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
+            <section className="rounded-3xl bg-white p-2.5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-5">
+              <h2 className="text-sm font-extrabold text-[#111827]">
                 የክፍያ አማራጭ
               </h2>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-3">
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-3 sm:gap-2.5">
                 {(Object.keys(paymentMethods) as PaymentMethod[]).map(
                   (method) => {
                     const option = paymentMethods[method];
@@ -873,7 +868,7 @@ export default function CheckoutModal({
                             setCopyError("");
                           }
                         }}
-                                                className={`relative flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border-2 p-2 transition sm:p-3 ${
+                        className={`relative flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border-2 p-2 transition ${
                           isActive
                             ? "border-[#0B6B46] bg-[#D1FAE5]/25 shadow-xs"
                             : "border-[#064E3B]/10 bg-[#F9FBFA] hover:border-[#0B6B46]/40"
@@ -908,7 +903,7 @@ export default function CheckoutModal({
                           </div>
                         </div>
 
-                        <div className="mt-1.5 flex min-w-0 flex-col items-stretch gap-1 border-t border-[#064E3B]/10 pt-1.5 sm:mt-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:pt-2">
+                        <div className="mt-1.5 flex min-w-0 flex-col items-stretch gap-1 border-t border-[#064E3B]/10 pt-1.5 sm:mt-2 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                           <p className="break-all font-mono text-[9px] leading-tight font-bold tracking-wide text-[#064E3B] sm:text-xs">
                             {option.destination}
                           </p>
@@ -937,21 +932,21 @@ export default function CheckoutModal({
               )}
 
               {paymentInstructions && (
-                <div className="mt-3 rounded-2xl border border-[#0B6B46]/20 bg-[#F4F7F5] px-3.5 py-3 sm:mt-4">
+                <div className="mt-2.5 rounded-2xl border border-[#0B6B46]/20 bg-[#F4F7F5] px-3 py-2 sm:mt-3">
                   <p className="text-xs font-bold text-[#064E3B]">
                     የክፍያ መመሪያ (Payment instructions)
                   </p>
-                  <p className="mt-1 text-xs leading-snug font-medium whitespace-pre-line text-[#374151]">
+                  <p className="mt-0.5 text-xs leading-snug font-medium whitespace-pre-line text-[#374151]">
                     {paymentInstructions}
                   </p>
                 </div>
               )}
 
-              <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-snug font-medium text-amber-900 sm:mt-4">
+              <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-snug font-medium text-amber-900 sm:mt-3">
                 ከላይ ያለውን ስልክ ወይም የባንክ አካውንት ኮፒ አድርገው በራስዎ ቴሌብር/ባንክ ገንዘቡን ይላኩ፤ ከዚያም ደረሰኙን (Screenshot) ከታች ያስገቡ።
               </p>
 
-              <div className="mt-3 sm:mt-4">
+              <div className="mt-2.5 sm:mt-3">
                                 <label className="block">
                   <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
                     የግብይት ቁጥር (Transaction ID / Receipt No.)
@@ -986,12 +981,12 @@ export default function CheckoutModal({
                 </label>
               </div>
 
-              <div className="mt-3 sm:mt-4">
-                <p className="mb-2 text-xs font-bold text-[#111827]">
+              <div className="mt-2.5 sm:mt-3">
+                <p className="mb-1.5 text-xs font-bold text-[#111827]">
                   የክፍያ ስክሪንሾት (Screenshot){" "}
                   <span className="font-normal text-[#6B7280]">(Optional)</span>
                 </p>
-                                <p className="mb-2 inline-block rounded-md bg-red-50 px-2 py-1 text-[11px] leading-snug font-medium text-red-600">
+                                <p className="mb-1.5 inline-block rounded-md bg-red-50 px-2 py-0.5 text-[10px] leading-snug font-medium text-red-600">
                   * እባክዎን የክፍያ ደረሰኙን (Screenshot) እዚህ ያስገቡ (ግዴታ)
                 </p>
                 <input
@@ -1017,7 +1012,7 @@ export default function CheckoutModal({
                         <img
                           src={receiptPreviewUrl}
                           alt="Payment receipt preview"
-                          className="size-14 shrink-0 rounded-xl border border-[#064E3B]/15 bg-white object-cover"
+                          className="size-12 shrink-0 rounded-xl border border-[#064E3B]/15 bg-white object-cover"
                         />
                       )}
                       <div className="min-w-0">
@@ -1053,15 +1048,15 @@ export default function CheckoutModal({
                     type="button"
                     onClick={() => receiptInputRef.current?.click()}
                     disabled={submitting}
-                    className="flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0B6B46]/30 bg-[#F7FAF8] px-3 py-2.5 text-center transition hover:border-[#0B6B46] hover:bg-[#D1FAE5]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46] disabled:opacity-50 sm:px-4 sm:py-6"
+                    className="flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0B6B46]/30 bg-[#F7FAF8] px-3 py-2 text-center transition hover:border-[#0B6B46] hover:bg-[#D1FAE5]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46] disabled:opacity-50 sm:px-4 sm:py-4"
                   >
-                    <span className="flex size-9 items-center justify-center rounded-full bg-[#D1FAE5]/60 sm:size-12">
+                    <span className="flex size-8 items-center justify-center rounded-full bg-[#D1FAE5]/60 sm:size-10">
                       <UploadIcon />
                     </span>
-                    <span className="mt-1.5 text-xs font-bold text-[#111827] sm:mt-3 sm:text-sm">
+                    <span className="mt-1 text-xs font-bold text-[#111827]">
                       የክፍያ ደረሰኝ እዚህ ይጫኑ (Upload Screenshot)
                     </span>
-                    <span className="mt-0.5 text-[11px] font-medium text-[#6B7280] sm:mt-1 sm:text-xs">
+                    <span className="mt-0.5 text-[10px] font-medium text-[#6B7280]">
                       PNG, JPG እስከ 5MB
                     </span>
                   </button>
@@ -1087,12 +1082,12 @@ export default function CheckoutModal({
               </p>
             )}
 
-            <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-4 py-2.5">
-                <span className="text-xs font-bold text-[#6B7280]">
+            <div className="space-y-2 pt-0.5">
+              <div className="flex items-center justify-between rounded-xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3 py-1.5">
+                <span className="text-[11px] font-bold text-[#6B7280]">
                   ጠቅላላ ክፍያ:
                 </span>
-                <span className="text-base font-extrabold text-[#064E3B]">
+                <span className="text-sm font-extrabold text-[#064E3B]">
                   {totalAmount.toLocaleString()} ብር
                 </span>
               </div>
@@ -1100,7 +1095,7 @@ export default function CheckoutModal({
                 type="submit"
                 disabled={submitting}
                 aria-live="polite"
-                className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3.5 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#064E3B] disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#064E3B] disabled:cursor-wait disabled:opacity-60"
               >
                 {submitting && (
                   <svg
@@ -1133,7 +1128,7 @@ export default function CheckoutModal({
                 </span>
               </button>
 
-              <p className="text-center text-xs leading-5 font-medium text-[#6B7280]">
+              <p className="text-center text-[11px] leading-4 font-medium text-[#6B7280]">
                 ትዕዛዝዎ እንደተላከ በአጭር ጊዜ ተረጋግጦ ቲኬትዎ አክቲቭ ይሆናል።
               </p>
             </div>
