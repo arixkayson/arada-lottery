@@ -622,14 +622,14 @@ export default function CheckoutModal({
             </div>
           </section>
 
-          <form onSubmit={confirmPayment} className="space-y-3 sm:space-y-5">
+          <form onSubmit={confirmPayment} className="space-y-1.5 sm:space-y-5">
             {/* Customer Info Card */}
             <section className="rounded-3xl bg-white p-3 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
               <h2 className="text-sm font-extrabold text-[#111827] sm:text-lg">
                 የደንበኛ መረጃ
               </h2>
 
-              <div className="mt-3 space-y-2.5 sm:mt-4 sm:space-y-4">
+              <div className="mt-2 space-y-1.5 sm:mt-4 sm:space-y-4">
                 <label className="block">
                   <span className="mb-1 block text-[11px] font-bold text-[#111827] sm:mb-1.5 sm:text-xs">
                     ሙሉ ስም
