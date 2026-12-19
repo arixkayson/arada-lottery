@@ -41,7 +41,7 @@ export async function GET(request: Request) {
       const { data, error } = await supabase
         .from("lotteries")
         .select(
-          "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, max_tickets_per_order, is_featured, is_archived, created_at",
+          "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, max_tickets_per_order, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, draw_method, prize_delivered, prize_delivered_at, is_featured, is_archived, created_at",
         )
         .order("created_at", { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1);

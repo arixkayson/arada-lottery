@@ -109,6 +109,14 @@ type AdminLottery = Pick<
   | "winning_ticket"
   | "live_url"
   | "max_tickets_per_order"
+  | "winner_ticket_number"
+  | "winner_order_ref"
+  | "winner_phone_masked"
+  | "winner_video_url"
+  | "drawn_at"
+  | "draw_method"
+  | "prize_delivered"
+  | "prize_delivered_at"
   | "is_featured"
   | "is_archived"
   | "created_at"
@@ -275,6 +283,15 @@ export default function AdminPage() {
   const [editTarget, setEditTarget] = useState<AdminLottery | null>(null);
   const [editForm, setEditForm] = useState<EditLotteryForm | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [drawTarget, setDrawTarget] = useState<AdminLottery | null>(null);
+  const [drawMode, setDrawMode] = useState<"random" | "manual">("random");
+  const [drawManualTicket, setDrawManualTicket] = useState("");
+  const [drawVideoUrl, setDrawVideoUrl] = useState("");
+  const [drawSubmitting, setDrawSubmitting] = useState(false);
+  const [drawError, setDrawError] = useState("");
+  const [winnerVideoDrafts, setWinnerVideoDrafts] = useState<
+    Record<string, string>
+  >({});
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>(
     {},
   );
@@ -629,23 +646,21 @@ export default function AdminPage() {
 
   async function saveLottery(lottery: AdminLottery) {
     const draft = draftFor(lottery);
-    if (draft.status === "completed" && !draft.winningTicket.trim()) {
-      showToast(
-        "Enter the winning ticket before marking it completed.",
-        "error",
-      );
+    // Completing a lottery goes through the locked draw flow (random or
+    // manual) instead of writing the winner directly.
+    if (draft.status === "completed") {
+      openDrawModal(lottery);
       return;
     }
 
     const id = String(lottery.id);
     setBusyLotteryId(id);
     try {
-      const action = draft.status === "completed" ? "draw" : "update";
       const response = await fetch("/api/admin/lotteries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action,
+          action: "update",
           lotteryId: lottery.id,
           status: draft.status,
           winningTicket: draft.winningTicket,
@@ -653,15 +668,10 @@ export default function AdminPage() {
       });
       const result = (await response.json()) as { error?: string };
       if (!response.ok) {
-        throw new Error(result.error ?? `Could not ${action} lottery.`);
+        throw new Error(result.error ?? "Could not update lottery.");
       }
 
-      showToast(
-        action === "draw"
-          ? `${lottery.title} drawn and completed.`
-          : `${lottery.title} updated.`,
-        "success",
-      );
+      showToast(`${lottery.title} updated.`, "success");
       setLotteryDrafts((drafts) => {
         const next = { ...drafts };
         delete next[id];
@@ -837,6 +847,131 @@ export default function AdminPage() {
         `Could not update ${lottery.title}: ${getErrorMessage(error)}`,
         "error",
       );
+    } finally {
+      setBusyLotteryId(null);
+    }
+  }
+
+  function isLotteryDrawn(lottery: AdminLottery) {
+    return (
+      lottery.winner_ticket_number !== null ||
+      lottery.winning_ticket !== null ||
+      lottery.drawn_at !== null
+    );
+  }
+
+  function openDrawModal(lottery: AdminLottery) {
+    setDrawTarget(lottery);
+    setDrawMode("random");
+    setDrawManualTicket("");
+    setDrawVideoUrl(lottery.winner_video_url ?? "");
+    setDrawError("");
+  }
+
+  async function submitDraw() {
+    if (!drawTarget) return;
+    if (drawMode === "manual" && !drawManualTicket.trim()) {
+      setDrawError("ለማንዋላ ዕጣ ቲኬት ቁጥሩን ያስገቡ። (Enter the winning ticket number.)");
+      return;
+    }
+    setDrawSubmitting(true);
+    setDrawError("");
+    try {
+      const response = await fetch("/api/admin/lotteries/draw", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lotteryId: drawTarget.id,
+          mode: drawMode,
+          manualTicketNumber:
+            drawMode === "manual" ? drawManualTicket.trim() : undefined,
+          videoUrl: drawVideoUrl,
+        }),
+      });
+      const result = (await response.json()) as {
+        error?: string;
+        winnerTicketNumber?: string;
+        drawMethod?: string;
+        eligibleCount?: number;
+      };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not draw the lottery.");
+      }
+      showToast(
+        `አሸናፊ ተወስኗል፦ ቲኬት ${result.winnerTicketNumber ?? ""} (${result.drawMethod === "manual" ? "manual" : "random"}). Winner locked.`,
+        "success",
+      );
+      setDrawTarget(null);
+      await refreshDashboard(false);
+    } catch (error) {
+      setDrawError(getErrorMessage(error));
+    } finally {
+      setDrawSubmitting(false);
+    }
+  }
+
+  async function saveWinnerVideo(lottery: AdminLottery) {
+    const id = String(lottery.id);
+    setBusyLotteryId(id);
+    try {
+      const response = await fetch("/api/admin/lotteries/draw", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lotteryId: lottery.id,
+          winnerVideoUrl: winnerVideoDrafts[id] ?? "",
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not save the video link.");
+      }
+      showToast("Winner video link saved.", "success");
+      await refreshDashboard(false);
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setBusyLotteryId(null);
+    }
+  }
+
+  async function togglePrizeDelivered(lottery: AdminLottery) {
+    const id = String(lottery.id);
+    setBusyLotteryId(id);
+    try {
+      const response = await fetch("/api/admin/lotteries/draw", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lotteryId: lottery.id,
+          prizeDelivered: !lottery.prize_delivered,
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not update prize delivery.");
+      }
+      showToast(
+        lottery.prize_delivered
+          ? "Prize marked as not delivered."
+          : "ሽልማት ተሰጥቷል — prize marked as delivered.",
+        "success",
+      );
+      await refreshDashboard(false);
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
     } finally {
       setBusyLotteryId(null);
     }
@@ -1527,6 +1662,16 @@ export default function AdminPage() {
                                 ? "★ Featured on homepage"
                                 : "☆ Feature on homepage"}
                             </button>
+                            {!isLotteryDrawn(lottery) && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => openDrawModal(lottery)}
+                                className="min-h-8 rounded-full bg-amber-400 px-3 text-xs font-extrabold text-amber-950 ring-1 ring-amber-500 transition hover:bg-amber-300 disabled:opacity-60"
+                              >
+                                🎲 Draw Lottery
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={busy}
@@ -1573,6 +1718,99 @@ export default function AdminPage() {
                           <span>Draw: {lottery.draw_date}</span>
                         </div>
 
+                        {isLotteryDrawn(lottery) ? (
+                          <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-extrabold text-emerald-900">
+                                🏆 አሸናፊ ተቆልፏል · Winner locked
+                              </p>
+                              <span className="rounded-full bg-emerald-700 px-3 py-1 font-mono text-sm font-extrabold text-white">
+                                #{lottery.winner_ticket_number ?? lottery.winning_ticket}
+                              </span>
+                            </div>
+                            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-700">
+                              {lottery.winner_phone_masked && (
+                                <span>
+                                  ስልክ: {lottery.winner_phone_masked}
+                                </span>
+                              )}
+                              {lottery.winner_order_ref && (
+                                <span className="font-mono">
+                                  {lottery.winner_order_ref}
+                                </span>
+                              )}
+                              {lottery.draw_method && (
+                                <span>
+                                  ዘዴ:{" "}
+                                  {lottery.draw_method === "manual"
+                                    ? "Manual entry"
+                                    : "Auto random"}
+                                </span>
+                              )}
+                              {lottery.drawn_at && (
+                                <span>{formatDate(lottery.drawn_at)}</span>
+                              )}
+                            </div>
+                            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                              <label className="block">
+                                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                                  Winner video / proof URL
+                                </span>
+                                <input
+                                  type="url"
+                                  placeholder="https://t.me/... or https://youtube.com/..."
+                                  value={
+                                    winnerVideoDrafts[String(lottery.id)] ??
+                                    lottery.winner_video_url ??
+                                    ""
+                                  }
+                                  onChange={(event) =>
+                                    setWinnerVideoDrafts((drafts) => ({
+                                      ...drafts,
+                                      [String(lottery.id)]: event.target.value,
+                                    }))
+                                  }
+                                  className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                                />
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void saveWinnerVideo(lottery)}
+                                  className="min-h-10 rounded-lg border border-emerald-600 px-4 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50 disabled:opacity-60"
+                                >
+                                  {busy ? "Saving..." : "Save video"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void togglePrizeDelivered(lottery)
+                                  }
+                                  className={`min-h-10 rounded-lg px-4 text-sm font-semibold transition disabled:opacity-60 ${
+                                    lottery.prize_delivered
+                                      ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                                      : "border border-gray-300 bg-white text-gray-600 hover:bg-gray-50"
+                                  }`}
+                                >
+                                  {lottery.prize_delivered
+                                    ? "✓ ሽልማት ተሰጥቷል"
+                                    : "ሽልማት ተሰጥቷል"}
+                                </button>
+                              </div>
+                            </div>
+                            {lottery.prize_delivered && (
+                              <p className="mt-2 text-xs font-medium text-emerald-700">
+                                Prize delivered
+                                {lottery.prize_delivered_at
+                                  ? ` on ${formatDate(lottery.prize_delivered_at)}`
+                                  : ""}
+                                .
+                              </p>
+                            )}
+                          </div>
+                        ) : (
                         <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1.5fr_auto] sm:items-end">
                           <label className="block">
                             <span className="mb-1.5 block text-xs font-medium text-gray-600">
@@ -1631,6 +1869,14 @@ export default function AdminPage() {
                           </button>
                           <button
                             type="button"
+                            disabled={busy || lottery.pending_tickets > 0}
+                            onClick={() => openDrawModal(lottery)}
+                            className="min-h-10 rounded-lg bg-amber-400 px-4 text-sm font-extrabold text-amber-950 transition hover:bg-amber-300 disabled:opacity-60"
+                          >
+                            🎲 Draw Lottery
+                          </button>
+                          <button
+                            type="button"
                             disabled={busy}
                             onClick={() => void deleteLottery(lottery)}
                             className="min-h-10 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60"
@@ -1638,6 +1884,7 @@ export default function AdminPage() {
                             Delete
                           </button>
                         </div>
+                        )}
                       </article>
                     );
                   })}
@@ -2232,6 +2479,199 @@ export default function AdminPage() {
                 className="min-h-11 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
               >
                 {savingEdit ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {drawTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !drawSubmitting) {
+              setDrawTarget(null);
+            }
+          }}
+        >
+          <section
+            aria-labelledby="draw-lottery-heading"
+            aria-modal="true"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-5"
+            role="dialog"
+          >
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2
+                  id="draw-lottery-heading"
+                  className="text-lg font-semibold text-gray-900"
+                >
+                  🎲 ዕጣ ውጣ (Draw Lottery)
+                </h2>
+                <p className="truncate text-xs text-gray-500">
+                  {drawTarget.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close draw dialog"
+                disabled={drawSubmitting}
+                onClick={() => setDrawTarget(null)}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 disabled:opacity-60"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-3">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-gray-500">
+                Readiness checklist
+              </p>
+              <ul className="space-y-1.5 text-sm">
+                <li className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex size-5 items-center justify-center rounded-full text-xs font-bold ${
+                      drawTarget.pending_tickets === 0
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {drawTarget.pending_tickets === 0 ? "✓" : "!"}
+                  </span>
+                  <span className="text-gray-700">
+                    Pending orders:{" "}
+                    <strong>{drawTarget.pending_tickets}</strong>
+                    {drawTarget.pending_tickets > 0 &&
+                      " — accept or reject all pending orders first"}
+                  </span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <span
+                    className={`inline-flex size-5 items-center justify-center rounded-full text-xs font-bold ${
+                      drawTarget.active_tickets > 0
+                        ? "bg-emerald-100 text-emerald-700"
+                        : "bg-rose-100 text-rose-700"
+                    }`}
+                  >
+                    {drawTarget.active_tickets > 0 ? "✓" : "!"}
+                  </span>
+                  <span className="text-gray-700">
+                    Accepted tickets:{" "}
+                    <strong>{drawTarget.active_tickets}</strong>
+                  </span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="inline-flex size-5 items-center justify-center rounded-full bg-gray-200 text-xs font-bold text-gray-600">
+                    i
+                  </span>
+                  <span className="text-gray-700">
+                    Current status:{" "}
+                    <strong className="capitalize">
+                      {drawTarget.status}
+                    </strong>
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Draw method"
+              className="mb-3 grid grid-cols-2 gap-2"
+            >
+              {(
+                [
+                  ["random", "🎲 Auto Random Draw", "crypto.randomInt"],
+                  ["manual", "✋ Manual Winner Entry", "Live / physical draw"],
+                ] as const
+              ).map(([mode, label, hint]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={drawMode === mode}
+                  onClick={() => setDrawMode(mode)}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                    drawMode === mode
+                      ? "border-emerald-600 bg-emerald-50 text-emerald-900"
+                      : "border-gray-200 text-gray-600 hover:border-gray-300"
+                  }`}
+                >
+                  <span className="block text-sm font-bold">{label}</span>
+                  <span className="mt-0.5 block text-xs opacity-75">
+                    {hint}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {drawMode === "manual" && (
+              <label className="mb-3 block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Winning ticket number
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={drawManualTicket}
+                  onChange={(event) => setDrawManualTicket(event.target.value)}
+                  placeholder="e.g. 34"
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 font-mono text-sm text-gray-800 outline-none placeholder:font-sans placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+            )}
+
+            <label className="mb-3 block">
+              <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                Video / proof URL (optional)
+              </span>
+              <input
+                type="url"
+                placeholder="https://t.me/... or https://youtube.com/..."
+                value={drawVideoUrl}
+                onChange={(event) => setDrawVideoUrl(event.target.value)}
+                className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+              />
+            </label>
+
+            <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+              ማስጠንቀቂያ፦ አሸናፊው ከተረጋገጠ በኋላ ሊቀየር አይችልም። Once confirmed, the
+              winner is permanently locked and cannot be redrawn.
+            </p>
+
+            {drawError && (
+              <p
+                role="alert"
+                className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700"
+              >
+                {drawError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={drawSubmitting}
+                onClick={() => setDrawTarget(null)}
+                className="min-h-11 rounded-xl border border-gray-200 px-5 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  drawSubmitting ||
+                  drawTarget.pending_tickets > 0 ||
+                  drawTarget.active_tickets === 0
+                }
+                onClick={() => void submitDraw()}
+                className="min-h-11 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {drawSubmitting
+                  ? "Drawing..."
+                  : drawMode === "random"
+                    ? "Confirm Random Draw"
+                    : "Confirm Manual Winner"}
               </button>
             </div>
           </section>

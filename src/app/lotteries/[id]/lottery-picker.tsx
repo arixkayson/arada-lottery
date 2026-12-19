@@ -168,7 +168,7 @@ export default function LotteryPicker({
         supabase
           .from("lotteries")
           .select(
-            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_archived, live_url, max_tickets_per_order, created_at",
+            "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, draw_method, prize_delivered, prize_delivered_at, is_featured, is_archived, live_url, max_tickets_per_order, created_at",
           )
           .eq("id", databaseId)
           .maybeSingle(),

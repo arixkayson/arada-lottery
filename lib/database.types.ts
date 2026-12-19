@@ -19,6 +19,9 @@ export type LotteryRow = {
   winner_phone_masked: string | null;
   winner_video_url: string | null;
   drawn_at: string | null;
+  draw_method: string | null;
+  prize_delivered: boolean;
+  prize_delivered_at: string | null;
   is_featured: boolean;
   is_archived: boolean;
   created_at: string;
