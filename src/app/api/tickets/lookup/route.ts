@@ -27,24 +27,50 @@ export async function POST(request: Request) {
   }
   const body = parsed as {
     phone?: unknown;
+    orderRef?: unknown;
   };
 
-  if (typeof body.phone !== "string" || !body.phone.trim()) {
-    return jsonNoStore({ error: "Enter a valid Ethiopian mobile number." }, 400);
+  const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+  const rawOrderRef =
+    typeof body.orderRef === "string" ? body.orderRef.trim() : "";
+  const orderRef = rawOrderRef.toUpperCase();
+
+  if (!phone && !orderRef) {
+    return jsonNoStore(
+      { error: "Enter an Ethiopian mobile number or an order reference." },
+      400,
+    );
   }
-  const phoneValues = getEthiopianPhoneSearchValues(body.phone);
-  if (!phoneValues) {
-    return jsonNoStore({ error: "Enter a valid Ethiopian mobile number." }, 400);
+
+  let phoneValues: string[] | null = null;
+  if (orderRef) {
+    if (!/^ARD-[A-Z0-9]{4,}$/.test(orderRef)) {
+      return jsonNoStore(
+        { error: "Enter a valid order reference (e.g. ARD-XXXXXX)." },
+        400,
+      );
+    }
+  } else {
+    phoneValues = getEthiopianPhoneSearchValues(phone);
+    if (!phoneValues) {
+      return jsonNoStore(
+        { error: "Enter a valid Ethiopian mobile number." },
+        400,
+      );
+    }
   }
 
   try {
     const supabase = createSupabaseAdminClient();
-    const { data: orders, error: ordersError } = await supabase
+    const baseQuery = supabase
       .from("orders")
       .select(
         "id, order_ref, lottery_id, customer_name, customer_phone, payment_method, total_amount, status, rejection_reason, created_at",
-      )
-      .in("customer_phone", phoneValues)
+      );
+    const filteredQuery = orderRef
+      ? baseQuery.eq("order_ref", orderRef)
+      : baseQuery.in("customer_phone", phoneValues ?? []);
+    const { data: orders, error: ordersError } = await filteredQuery
       .order("created_at", { ascending: false })
       .limit(50);
     if (ordersError) {

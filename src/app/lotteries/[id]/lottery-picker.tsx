@@ -245,7 +245,7 @@ export default function LotteryPicker({
           selectedNumbers.length > 0 ? "pb-32" : ""
         }`}
       >
-        <section className="mb-3 rounded-3xl bg-[#064E3B] p-3 text-white shadow-lg shadow-[#064E3B]/15 sm:p-4">
+        <section className="mb-2.5 rounded-3xl bg-[#064E3B] p-2.5 text-white shadow-lg shadow-[#064E3B]/15 sm:p-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
               <Link
@@ -264,33 +264,35 @@ export default function LotteryPicker({
             </span>
           </div>
 
-          <div className="mt-2 text-center">
-            <p className="text-[11px] font-semibold tracking-wider text-[#A7F3D0]">
+          <div className="mt-1.5 text-center">
+            <p className="text-[10px] font-semibold tracking-wider text-[#A7F3D0] sm:text-[11px]">
               ዋናው ሽልማት
             </p>
-            <p className="text-2xl font-extrabold tracking-tight text-[#FACC15] sm:text-3xl">
+            <p className="text-xl font-extrabold tracking-tight text-[#FACC15] sm:text-2xl">
               {formatPrizeDisplay(lottery.prize_title)}
             </p>
           </div>
 
           <div
             aria-hidden="true"
-            className="relative -mx-3 my-2.5 flex items-center sm:-mx-4"
+            className="relative -mx-2.5 my-2 flex items-center sm:-mx-3.5"
           >
             <span className="pointer-events-none absolute -left-2.5 size-5 rounded-full bg-[#EBF1EE]" />
             <div className="mx-2.5 w-full border-t-2 border-dashed border-white/25 sm:mx-3" />
             <span className="pointer-events-none absolute -right-2.5 size-5 rounded-full bg-[#EBF1EE]" />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <p className="text-[11px] font-medium text-[#A7F3D0]">ቲኬት</p>
+              <p className="text-[10px] font-medium text-[#A7F3D0] sm:text-[11px]">
+                ቲኬት
+              </p>
               <p className="text-sm font-extrabold text-white sm:text-base">
                 {lottery.ticket_price.toLocaleString()} ብር
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] font-medium text-[#A7F3D0]">
+              <p className="text-[10px] font-medium text-[#A7F3D0] sm:text-[11px]">
                 ዕጣ የሚወጣው
               </p>
               <p className="text-xs font-bold text-white sm:text-sm">
@@ -299,7 +301,7 @@ export default function LotteryPicker({
             </div>
           </div>
 
-          <p className="mt-1.5 text-center text-[11px] font-medium text-[#D1FAE5]">
+          <p className="mt-1 text-center text-[11px] font-medium text-[#D1FAE5]">
             {availableTicketCount} ከ {ticketNumbers.length} ቁጥሮች ክፍት ናቸው
           </p>
         </section>
@@ -309,40 +311,41 @@ export default function LotteryPicker({
             aria-labelledby="number-picker-heading"
             className="rounded-2xl bg-white p-2.5 shadow-sm sm:p-4"
           >
-            <div className="mb-2.5 flex items-center justify-between gap-2">
-              <h2
-                id="number-picker-heading"
-                className="text-sm font-extrabold text-[#111827] sm:text-base"
-              >
-                ቁጥር ይምረጡ
-              </h2>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                <h2
+                  id="number-picker-heading"
+                  className="shrink-0 text-sm font-extrabold text-[#111827] sm:text-base"
+                >
+                  ቁጥር ይምረጡ
+                </h2>
+                <div className="flex items-center gap-1.5 text-[10px] font-medium text-gray-600 sm:gap-2.5 sm:text-[11px]">
+                  <span className="flex items-center gap-1">
+                    <span className="size-1.5 shrink-0 rounded-full bg-gray-300 sm:size-2" />
+                    <span className="whitespace-nowrap">ክፍት</span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="size-1.5 shrink-0 rounded-full bg-[#064E3B] sm:size-2" />
+                    <span className="whitespace-nowrap">የተመረጠ</span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="relative size-1.5 shrink-0 overflow-hidden rounded-full bg-gray-300 sm:size-2">
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="h-[1px] w-full rotate-45 bg-gray-500" />
+                      </span>
+                    </span>
+                    <span className="whitespace-nowrap">የተያዘ</span>
+                  </span>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setMode("prizes")}
-                className="inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-4 py-1.5 text-xs font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:text-sm"
+                className="inline-flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#064E3B]/15 bg-[#F4F7F5] px-2.5 py-1.5 text-[11px] font-bold text-[#064E3B] transition hover:bg-[#064E3B] hover:text-white sm:gap-1.5 sm:px-3.5 sm:text-sm"
               >
-                <TrophyIcon className="size-4" />
+                <TrophyIcon className="size-3.5 sm:size-4" />
                 ሽልማቶች
               </button>
-            </div>
-
-            <div className="mb-3.5 flex items-center gap-3 text-[11px] font-medium text-gray-600">
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-gray-300" />
-                <span>ክፍት</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-[#064E3B]" />
-                <span>የተመረጠ</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="relative size-2 overflow-hidden rounded-full bg-gray-300">
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="h-[1px] w-full rotate-45 bg-gray-500" />
-                  </div>
-                </div>
-                <span>የተያዘ</span>
-              </div>
             </div>
 
             {ticketNumbers.length > 0 ? (
@@ -471,7 +474,7 @@ export default function LotteryPicker({
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#064E3B] text-white shadow-[0_-8px_24px_rgba(6,78,59,0.22)]">
           <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] sm:px-6">
             <div className="relative min-w-0 flex-1">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3">
                 <button
                   type="button"
                   aria-expanded={selectionExpanded}
@@ -479,13 +482,13 @@ export default function LotteryPicker({
                     selectedNumbers.length === 1 ? "" : "s"
                   }`}
                   onClick={() => setSelectionExpanded((expanded) => !expanded)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold text-[#D1FAE5] sm:text-sm"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-[#D1FAE5] sm:px-3 sm:text-sm"
                 >
                   {selectedNumbers.length}{" "}
                   {selectedNumbers.length === 1 ? "ቲኬት" : "ቲኬቶች"}
                   <ChevronIcon expanded={selectionExpanded} />
                 </button>
-                <p className="truncate text-lg font-extrabold text-[#FACC15]">
+                <p className="min-w-0 whitespace-nowrap text-base font-extrabold tabular-nums text-[#FACC15] sm:text-lg">
                   {(selectedNumbers.length * ticketPrice).toLocaleString()} ብር
                 </p>
               </div>
@@ -512,9 +515,11 @@ export default function LotteryPicker({
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
-              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-2.5 text-sm font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] sm:px-7"
+              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#FACC15] px-3.5 py-2.5 text-sm font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] sm:gap-2 sm:px-6"
             >
-              ክፍያ ፈጽም (Pay Now) <span aria-hidden="true">→</span>
+              ክፍያ ፈጽም
+              <span className="hidden sm:inline">(Pay Now)</span>
+              <span aria-hidden="true">→</span>
             </button>
           </div>
         </div>

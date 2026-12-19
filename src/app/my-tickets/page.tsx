@@ -100,6 +100,14 @@ function formatDrawDate(drawDate: string) {
       });
 }
 
+function orderStatusLabel(status: string) {
+  const value = status.toLowerCase();
+  if (value === "rejected") return "Rejected";
+  if (value === "pending") return "Pending";
+  if (["approved", "active", "confirmed"].includes(value)) return "Accepted";
+  return status;
+}
+
 function mergeAndDeduplicateOrders(orderLists: PortalOrder[][]): PortalOrder[] {
   const ordersById = new Map<string, PortalOrder>();
   const seenTicketIds = new Set<string>();
@@ -1615,16 +1623,15 @@ export default function MyTicketsPage() {
                                       : "p-4 sm:p-5"
                                   }
                                 >
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[#6B7280]">
-                                      <span className="min-w-0 break-all">
-                                        Order ref:{" "}
-                                        <span className="font-mono font-bold text-[#111827]">
+                                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FACC15] px-3 py-1 text-[11px] font-bold text-[#064E3B]">
+                                        Order ref
+                                        <span className="font-mono font-extrabold break-all">
                                           {order.order_ref}
                                         </span>
                                       </span>
-                                      <span aria-hidden="true">•</span>
-                                      <span className="capitalize">
+                                      <span className="text-xs text-[#6B7280] capitalize">
                                         Payment:{" "}
                                         <span className="font-bold text-[#111827]">
                                           {order.payment_method}
@@ -1633,7 +1640,7 @@ export default function MyTicketsPage() {
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span
-                                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                                           rejected
                                             ? "bg-[#DC2626] text-white"
                                             : order.status.toLowerCase() ===
@@ -1642,7 +1649,7 @@ export default function MyTicketsPage() {
                                               : "bg-[#D1FAE5] text-[#064E3B]"
                                         }`}
                                       >
-                                        {rejected ? "Rejected" : order.status}
+                                        {orderStatusLabel(order.status)}
                                       </span>
                                       <span className="rounded-full bg-[#EBF1EE] px-2.5 py-0.5 text-[11px] font-bold text-[#064E3B]">
                                         {order.tickets.length} Ticket
@@ -1679,16 +1686,16 @@ export default function MyTicketsPage() {
                                           className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-1 last:pb-1"
                                         >
                                           <div className="min-w-0">
-                                            <p className="font-mono text-sm font-extrabold text-[#064E3B]">
+                                            <span className="inline-flex items-center rounded-full bg-[#FACC15] px-2.5 py-1 font-mono text-xs font-extrabold text-[#064E3B]">
                                               {ticket.ticket_number}
-                                            </p>
-                                            <p className="mt-0.5 text-xs font-medium text-[#6B7280]">
+                                            </span>
+                                            <p className="mt-1 text-xs font-medium text-[#6B7280]">
                                               {order.customer_name}
                                             </p>
                                           </div>
                                           <div className="flex flex-wrap items-center gap-1.5">
                                             <span
-                                              className={`rounded-full px-2.5 py-0.5 text-xs font-bold capitalize ${
+                                              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                                                 ticketRejected
                                                   ? "bg-red-100 text-[#DC2626]"
                                                   : ticketPending
@@ -1696,7 +1703,7 @@ export default function MyTicketsPage() {
                                                     : "bg-[#D1FAE5] text-[#064E3B]"
                                               }`}
                                             >
-                                              {ticket.status}
+                                              {orderStatusLabel(ticket.status)}
                                             </span>
                                             {ticketPending && (
                                               <span className="whitespace-nowrap rounded-full bg-[#FEF9C3]/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#854D0E]">
