@@ -91,11 +91,11 @@ export default function SiteHeader() {
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/images/arada-logo.svg"
+            src="/images/arada-logo.png"
             alt="አራዳ ዲጂታል ሎተሪ logo"
-            width={40}
-            height={40}
-            className="size-9 shrink-0 rounded-xl sm:size-10"
+            width={48}
+            height={48}
+            className="h-10 w-auto shrink-0 object-contain sm:h-12"
           />
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="whitespace-nowrap text-base font-extrabold tracking-tight text-[#064E3B] sm:text-xl">

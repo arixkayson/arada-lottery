@@ -44,7 +44,9 @@ type RecentWinner = {
   key: string;
   phoneMasked: string;
   prizeDisplay: string;
-  drawnAt: string;
+  roundName: string | null;
+  paid: boolean;
+  wonAt: string;
 };
 
 const OPEN_STATUSES = ["active", "open"];
@@ -129,7 +131,7 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   };
 }
 
-async function loadRecentWinners(): Promise<RecentWinner[]> {
+async function loadLotteryWinners(): Promise<RecentWinner[]> {
   const { data, error } = await supabase
     .from("lotteries")
     .select("id, prize_title, winner_phone_masked, drawn_at")
@@ -142,10 +144,34 @@ async function loadRecentWinners(): Promise<RecentWinner[]> {
   if (error || !data) return [];
 
   return data.map((row) => ({
-    key: String(row.id),
+    key: `lottery-${String(row.id)}`,
     phoneMasked: row.winner_phone_masked ?? "",
     prizeDisplay: formatPrizeDisplay(row.prize_title),
-    drawnAt: row.drawn_at ?? "",
+    roundName: null,
+    paid: false,
+    wonAt: row.drawn_at ?? "",
+  }));
+}
+
+async function loadRecentWinners(): Promise<RecentWinner[]> {
+  const { data, error } = await supabase
+    .from("recent_winners")
+    .select("id, phone_masked, prize_amount, round_name, paid, won_at")
+    .order("won_at", { ascending: false })
+    .limit(3);
+
+  // Until the recent_winners migration is applied, fall back to winners
+  // recorded on completed lottery rounds.
+  if (error) return loadLotteryWinners();
+  if (!data || data.length === 0) return [];
+
+  return data.map((row) => ({
+    key: `winner-${String(row.id)}`,
+    phoneMasked: row.phone_masked,
+    prizeDisplay: `${Number(row.prize_amount).toLocaleString()} ብር`,
+    roundName: row.round_name,
+    paid: row.paid === true,
+    wonAt: row.won_at,
   }));
 }
 
@@ -434,7 +460,7 @@ async function RecentWinnersList() {
 
       <ul className="mt-4 space-y-2.5">
         {winners.map((winner) => {
-          const when = relativeTimeAmharic(winner.drawnAt);
+          const when = relativeTimeAmharic(winner.wonAt);
           return (
             <li
               key={winner.key}
@@ -449,16 +475,29 @@ async function RecentWinnersList() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-extrabold text-[#064E3B]">
                   {winner.phoneMasked}
+                  {winner.roundName && (
+                    <span className="font-semibold text-[#6B7280]">
+                      {" "}
+                      · {winner.roundName}
+                    </span>
+                  )}
                 </p>
                 <p className="text-sm font-bold text-[#B45309]">
                   አሸነፈ {winner.prizeDisplay}
                 </p>
               </div>
-              {when && (
-                <span className="shrink-0 text-xs font-semibold text-[#6B7280]">
-                  {when}
-                </span>
-              )}
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                {winner.paid && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#064E3B] px-2.5 py-0.5 text-[11px] font-extrabold whitespace-nowrap text-white">
+                    <span aria-hidden="true">✓</span> ተከፍሏል
+                  </span>
+                )}
+                {when && (
+                  <span className="text-xs font-semibold text-[#6B7280]">
+                    {when}
+                  </span>
+                )}
+              </div>
             </li>
           );
         })}

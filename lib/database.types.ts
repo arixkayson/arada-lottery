@@ -64,6 +64,16 @@ export type TicketRow = {
   created_at: string;
 };
 
+export type RecentWinnerRow = {
+  id: DatabaseId;
+  phone_masked: string;
+  prize_amount: number;
+  round_name: string | null;
+  paid: boolean;
+  won_at: string;
+  created_at: string;
+};
+
 type Table<Row extends Record<string, unknown>> = {
   Row: Row;
   Insert: Partial<Row>;
@@ -78,6 +88,7 @@ export type Database = {
       orders: Table<OrderRow>;
       tickets: Table<TicketRow>;
       site_settings: Table<SiteSettingsRow>;
+      recent_winners: Table<RecentWinnerRow>;
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

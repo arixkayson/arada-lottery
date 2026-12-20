@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import CountdownTimer from "@/components/countdown-timer";
 import {
   useCallback,
   useEffect,
@@ -17,7 +18,7 @@ import type {
   TicketRow,
 } from "../../../lib/database.types";
 
-type AdminTab = "orders" | "lotteries" | "settings";
+type AdminTab = "orders" | "lotteries" | "winners" | "settings";
 type OrderFilter = "pending" | "approved" | "rejected" | "all";
 type Toast = { id: number; message: string; tone: "success" | "error" };
 type LotteryStatus = "draft" | "open" | "paused" | "sold_out" | "completed";
@@ -130,6 +131,21 @@ type AdminLotteryRecord = Omit<
   "active_tickets" | "pending_tickets"
 >;
 type AdminAuthState = "checking" | "locked" | "unlocked";
+type AdminWinner = {
+  id: number | string;
+  phone_masked: string;
+  prize_amount: number;
+  round_name: string | null;
+  paid: boolean;
+  won_at: string;
+};
+type WinnerForm = {
+  phone: string;
+  prizeAmount: string;
+  roundName: string;
+  paid: boolean;
+  wonAt: string;
+};
 const INITIAL_LOTTERY_FORM: NewLotteryForm = {
   title: "",
   prizeTitle: "",
@@ -188,6 +204,26 @@ function durationDaysFromDrawDate(drawDate: string) {
   if (Number.isNaN(target)) return "";
   const days = Math.ceil((target - Date.now()) / 86_400_000);
   return String(Math.max(days, 1));
+}
+
+function toDateTimeLocalValue(value: string | Date) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formatWonAt(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
 }
 
 function formatDate(value: string) {
@@ -320,6 +356,14 @@ export default function AdminPage() {
     useState<SiteSettingsForm>(INITIAL_SETTINGS_FORM);
   const [loadingSettings, setLoadingSettings] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [winners, setWinners] = useState<AdminWinner[]>([]);
+  const [loadingWinners, setLoadingWinners] = useState(false);
+  const [winnerEditTarget, setWinnerEditTarget] = useState<AdminWinner | null>(
+    null,
+  );
+  const [winnerForm, setWinnerForm] = useState<WinnerForm | null>(null);
+  const [savingWinner, setSavingWinner] = useState(false);
+  const [busyWinnerId, setBusyWinnerId] = useState<string | null>(null);
   const toastSequence = useRef(0);
 
   const showToast = useCallback((message: string, tone: Toast["tone"]) => {
@@ -455,6 +499,37 @@ export default function AdminPage() {
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [authState, refreshDashboard]);
+
+  const loadWinners = useCallback(async () => {
+    setLoadingWinners(true);
+    try {
+      const response = await fetch("/api/admin/winners", { cache: "no-store" });
+      const result = (await response.json()) as {
+        winners?: AdminWinner[];
+        error?: string;
+      };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok || !result.winners) {
+        throw new Error(result.error ?? "Could not load recent winners.");
+      }
+      setWinners(result.winners);
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setLoadingWinners(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    if (authState !== "unlocked" || activeTab !== "winners") return;
+    const timeout = window.setTimeout(() => {
+      void loadWinners();
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [authState, activeTab, loadWinners]);
 
   const loadSiteSettings = useCallback(async () => {
     setLoadingSettings(true);
@@ -1155,6 +1230,174 @@ export default function AdminPage() {
     );
   }
 
+  function openCreateWinner() {
+    setWinnerEditTarget(null);
+    setWinnerForm({
+      phone: "",
+      prizeAmount: "",
+      roundName: "",
+      paid: false,
+      wonAt: toDateTimeLocalValue(new Date()),
+    });
+  }
+
+  function openEditWinner(winner: AdminWinner) {
+    setWinnerEditTarget(winner);
+    setWinnerForm({
+      phone: winner.phone_masked,
+      prizeAmount: String(winner.prize_amount),
+      roundName: winner.round_name ?? "",
+      paid: winner.paid,
+      wonAt: toDateTimeLocalValue(winner.won_at),
+    });
+  }
+
+  function updateWinnerForm<Field extends keyof WinnerForm>(
+    field: Field,
+    value: WinnerForm[Field],
+  ) {
+    setWinnerForm((form) => (form ? { ...form, [field]: value } : form));
+  }
+
+  async function saveWinner() {
+    if (!winnerForm) return;
+    const prizeAmount = Number(winnerForm.prizeAmount);
+    if (!winnerForm.phone.trim() || !Number.isFinite(prizeAmount) || prizeAmount < 0) {
+      showToast("Enter a valid phone number and prize amount.", "error");
+      return;
+    }
+    const wonAt = winnerForm.wonAt
+      ? new Date(winnerForm.wonAt).toISOString()
+      : undefined;
+    if (winnerForm.wonAt && Number.isNaN(new Date(winnerForm.wonAt).getTime())) {
+      showToast("Enter a valid date/time.", "error");
+      return;
+    }
+
+    setSavingWinner(true);
+    try {
+      const response = await fetch("/api/admin/winners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: winnerEditTarget ? "update" : "create",
+          winnerId: winnerEditTarget?.id,
+          phone: winnerForm.phone,
+          prizeAmount,
+          roundName: winnerForm.roundName,
+          paid: winnerForm.paid,
+          wonAt,
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not save winner.");
+      }
+      showToast(
+        winnerEditTarget ? "Winner updated." : "Winner added.",
+        "success",
+      );
+      setWinnerEditTarget(null);
+      setWinnerForm(null);
+      await loadWinners();
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setSavingWinner(false);
+    }
+  }
+
+  async function toggleWinnerPaid(winner: AdminWinner) {
+    const id = String(winner.id);
+    setBusyWinnerId(id);
+    try {
+      const response = await fetch("/api/admin/winners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "togglePaid",
+          winnerId: winner.id,
+          paid: !winner.paid,
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not update paid status.");
+      }
+      showToast(
+        winner.paid ? "Marked as unpaid." : "✓ ተከፍሏል — marked as paid.",
+        "success",
+      );
+      await loadWinners();
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setBusyWinnerId(null);
+    }
+  }
+
+  async function deleteWinner(winner: AdminWinner) {
+    if (!window.confirm(`Delete winner ${winner.phone_masked}?`)) return;
+    const id = String(winner.id);
+    setBusyWinnerId(id);
+    try {
+      const response = await fetch("/api/admin/winners", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", winnerId: winner.id }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (response.status === 401) {
+        setAuthState("locked");
+        throw new Error("Admin session expired. Sign in again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not delete winner.");
+      }
+      showToast("Winner deleted.", "success");
+      await loadWinners();
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setBusyWinnerId(null);
+    }
+  }
+
+  async function quickSetLotteryStatus(lottery: AdminLottery, status: LotteryStatus) {
+    const id = String(lottery.id);
+    setBusyLotteryId(id);
+    try {
+      const response = await fetch("/api/admin/lotteries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update",
+          lotteryId: lottery.id,
+          status,
+          winningTicket: lottery.winning_ticket ?? "",
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        throw new Error(result.error ?? "Could not update lottery status.");
+      }
+      showToast(`${lottery.title} status updated.`, "success");
+      await refreshDashboard(false);
+    } catch (error) {
+      showToast(getErrorMessage(error), "error");
+    } finally {
+      setBusyLotteryId(null);
+    }
+  }
+
   if (authState === "checking") {
     return (
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
@@ -1222,11 +1465,21 @@ export default function AdminPage() {
     <>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-7">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gray-900 px-4 py-4 text-white shadow-sm sm:px-5">
-          <div>
-            <p className="text-xs font-semibold tracking-widest text-emerald-300">
-              አራዳ DIGITAL LOTTERY
-            </p>
-            <h1 className="mt-1 text-xl font-bold">Admin Dashboard</h1>
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/arada-logo.png"
+              alt="አራዳ ዲጂታል ሎተሪ logo"
+              width={48}
+              height={48}
+              className="h-10 w-auto shrink-0 object-contain sm:h-12"
+            />
+            <div>
+              <p className="text-xs font-semibold tracking-widest text-emerald-300">
+                አራዳ DIGITAL LOTTERY
+              </p>
+              <h1 className="mt-1 text-xl font-bold">Admin Dashboard</h1>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -1292,6 +1545,7 @@ export default function AdminPage() {
             [
               ["orders", "Orders Verification"],
               ["lotteries", "Lotteries"],
+              ["winners", "የቅርብ ጊዜ አሸናፊዎች"],
               ["settings", "መቼቶች / Settings"],
             ] as const
           ).map(([tab, label]) => (
@@ -1684,8 +1938,8 @@ export default function AdminPage() {
                               }`}
                             >
                               {lottery.is_featured
-                                ? "★ Featured on homepage"
-                                : "☆ Feature on homepage"}
+                                ? "★ ትልቁ ዕጣ (Featured)"
+                                : "☆ ትልቁ ዕጣ አድርግ"}
                             </button>
                             {!isLotteryDrawn(lottery) && (
                               <button
@@ -1742,6 +1996,19 @@ export default function AdminPage() {
                           </span>
                           <span>Draw: {lottery.draw_date}</span>
                         </div>
+
+                        {!isLotteryDrawn(lottery) && (
+                          <div className="mt-3 max-w-md">
+                            <p className="mb-1.5 text-xs font-medium text-gray-500">
+                              የሚቆይበት ጊዜ / Time remaining
+                            </p>
+                            <CountdownTimer
+                              drawDate={lottery.draw_date}
+                              drawTime={lottery.draw_time}
+                              tone="light"
+                            />
+                          </div>
+                        )}
 
                         {isLotteryDrawn(lottery) ? (
                           <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
@@ -1900,6 +2167,32 @@ export default function AdminPage() {
                           >
                             🎲 Draw Lottery
                           </button>
+                          {["open", "active"].includes(
+                            normalizeStatus(lottery.status),
+                          ) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void quickSetLotteryStatus(lottery, "paused")
+                              }
+                              className="min-h-10 rounded-lg border border-amber-300 bg-amber-50 px-4 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
+                            >
+                              ⏸ አቁም / Pause
+                            </button>
+                          )}
+                          {normalizeStatus(lottery.status) === "paused" && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void quickSetLotteryStatus(lottery, "open")
+                              }
+                              className="min-h-10 rounded-lg border border-emerald-300 bg-emerald-50 px-4 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-60"
+                            >
+                              ▶ Open / ክፈት አድርግ
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={busy}
@@ -1927,7 +2220,7 @@ export default function AdminPage() {
               >
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Title
+                    ስም / Round Name
                   </span>
                   <input
                     required
@@ -1943,7 +2236,7 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Prize title
+                    ሽልማት / Prize title
                   </span>
                   <input
                     required
@@ -1959,7 +2252,7 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Second prize (ETB)
+                    ሁለተኛ ሽልማት / Second prize (ETB)
                   </span>
                   <input
                     min="0"
@@ -1977,7 +2270,7 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Ticket price (ETB)
+                    የቲኬት ዋጋ / Ticket price (ETB)
                   </span>
                   <input
                     required
@@ -1996,7 +2289,7 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Total tickets
+                    ጠቅላላ ቁጥሮች / Total tickets
                   </span>
                   <input
                     required
@@ -2042,10 +2335,31 @@ export default function AdminPage() {
                       )}
                     </span>
                   )}
+                  <span className="mt-2 flex flex-wrap gap-1.5">
+                    {[1, 3, 7, 15, 30].map((days) => (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() =>
+                          setNewLottery((form) => ({
+                            ...form,
+                            durationDays: String(days),
+                          }))
+                        }
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                          Number(newLottery.durationDays) === days
+                            ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                            : "border-gray-200 text-gray-500 hover:border-emerald-300 hover:text-emerald-700"
+                        }`}
+                      >
+                        {days} ቀን
+                      </button>
+                    ))}
+                  </span>
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Draw time (optional)
+                    የዕጣ ሰዓት / Draw time (optional)
                   </span>
                   <input
                     type="time"
@@ -2061,7 +2375,7 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Live link (optional)
+                    የቀጥታ ሊንክ / Live link (optional)
                   </span>
                   <input
                     type="url"
@@ -2078,7 +2392,7 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Max tickets per order (optional)
+                    በአንድ ትዕዛዝ ከፍተኛ ቁጥር / Max tickets per order
                   </span>
                   <input
                     min="1"
@@ -2128,6 +2442,107 @@ export default function AdminPage() {
               </form>
             </section>
           </div>
+        ) : activeTab === "winners" ? (
+          <section
+            role="tabpanel"
+            className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5"
+          >
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-900">
+                  የቅርብ ጊዜ አሸናፊዎች
+                </h2>
+                <p className="mt-1 text-xs text-gray-500">
+                  Winners shown on the homepage. Phone numbers are stored
+                  masked (e.g. 0911****44).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openCreateWinner}
+                className="min-h-10 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700"
+              >
+                + Add Winner / አሸናፊ ጨምር
+              </button>
+            </div>
+
+            {loadingWinners ? (
+              <p className="rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                Loading winners...
+              </p>
+            ) : winners.length === 0 ? (
+              <p className="rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
+                ምንም አሸናፊ አልተመዘገበም። (No recent winners yet.)
+              </p>
+            ) : (
+              <ul className="space-y-3">
+                {winners.map((winner) => {
+                  const busy = busyWinnerId === String(winner.id);
+                  return (
+                    <li
+                      key={String(winner.id)}
+                      className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-200 p-4"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#FACC15] text-base"
+                      >
+                        🏆
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-extrabold text-gray-900">
+                          {winner.phone_masked}
+                          {winner.round_name && (
+                            <span className="font-medium text-gray-500">
+                              {" "}
+                              · {winner.round_name}
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-0.5 text-sm font-bold text-[#B45309]">
+                          አሸነፈ {Number(winner.prize_amount).toLocaleString()}{" "}
+                          ብር
+                        </p>
+                        <p className="mt-0.5 text-xs text-gray-500">
+                          {formatWonAt(winner.won_at)}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void toggleWinnerPaid(winner)}
+                          className={`min-h-9 rounded-full px-3 text-xs font-semibold transition disabled:opacity-60 ${
+                            winner.paid
+                              ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                              : "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-gray-200"
+                          }`}
+                        >
+                          {winner.paid ? "✓ ተከፍሏል" : "Mark paid"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => openEditWinner(winner)}
+                          className="min-h-9 rounded-full bg-white px-3 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 transition hover:bg-emerald-50 disabled:opacity-60"
+                        >
+                          አርትዕ / Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void deleteWinner(winner)}
+                          className="min-h-9 rounded-full border border-rose-200 px-3 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         ) : (
           <div role="tabpanel" className="space-y-5">
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
@@ -2170,7 +2585,7 @@ export default function AdminPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="block">
                     <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                      Hero title
+                      Hero Title / የመነሻ ርዕስ
                     </span>
                     <input
                       value={settings.hero_title}
@@ -2186,7 +2601,7 @@ export default function AdminPage() {
                   </label>
                   <label className="block">
                     <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                      Hero subtitle
+                      Hero Subtitle / የመነሻ መግለጫ
                     </span>
                     <input
                       value={settings.hero_subtitle}
@@ -2202,7 +2617,7 @@ export default function AdminPage() {
                   </label>
                   <label className="block">
                     <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                      Support phone
+                      Support Phone / የድጋፍ ስልክ ቁጥር
                     </span>
                     <input
                       value={settings.support_phone}
@@ -2218,7 +2633,7 @@ export default function AdminPage() {
                   </label>
                   <label className="block">
                     <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                      Telegram link
+                      Telegram Join Link / የቴሌግራም ሊንክ
                     </span>
                     <input
                       type="url"
@@ -2237,7 +2652,7 @@ export default function AdminPage() {
 
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Payment instructions (shown at checkout)
+                    Payment Accounts / የክፍያ ሂሳቦች (shown at checkout)
                   </span>
                   <textarea
                     rows={4}
@@ -2338,7 +2753,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Prize title
+                  ሽልማት / Prize title
                 </span>
                 <input
                   required
@@ -2351,7 +2766,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Second prize (ETB)
+                  ሁለተኛ ሽልማት / Second prize (ETB)
                 </span>
                 <input
                   min="0"
@@ -2366,7 +2781,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Ticket price (ETB)
+                  የቲኬት ዋጋ / Ticket price (ETB)
                 </span>
                 <input
                   required
@@ -2382,7 +2797,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Total tickets
+                  ጠቅላላ ቁጥሮች / Total tickets
                 </span>
                 <input
                   required
@@ -2410,7 +2825,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  የሚቆይበት ቀን ብዛት / Duration in Days
+                  Set / Reset Remaining Days (የሚቆይበት ቀን ብዛት)
                 </span>
                 <input
                   required
@@ -2424,9 +2839,14 @@ export default function AdminPage() {
                   }
                   className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 />
+                <span className="mt-1 block text-[11px] text-gray-500">
+                  የአሁኑ ዕጣ: {editTarget.draw_date}
+                  {editTarget.draw_time ? ` ${editTarget.draw_time}` : ""} ·{" "}
+                  {durationDaysFromDrawDate(editTarget.draw_date)} ቀን ቀርቷል
+                </span>
                 {Number(editForm.durationDays) > 0 && (
-                  <span className="mt-1 block text-[11px] text-gray-500">
-                    Draw date:{" "}
+                  <span className="mt-0.5 block text-[11px] text-gray-500">
+                    New draw date:{" "}
                     {formatDate(
                       drawDateFromDurationDays(Number(editForm.durationDays)),
                     )}
@@ -2435,7 +2855,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Draw time (optional)
+                  የዕጣ ሰዓት / Draw time (optional)
                 </span>
                 <input
                   type="time"
@@ -2448,7 +2868,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Live link (optional)
+                  የቀጥታ ሊንክ / Live link (optional)
                 </span>
                 <input
                   type="url"
@@ -2462,7 +2882,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Max tickets per order (optional)
+                  በአንድ ትዕዛዝ ከፍተኛ ቁጥር / Max tickets per order
                 </span>
                 <input
                   min="1"
@@ -2721,6 +3141,158 @@ export default function AdminPage() {
                   : drawMode === "random"
                     ? "Confirm Random Draw"
                     : "Confirm Manual Winner"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {winnerForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !savingWinner) {
+              setWinnerEditTarget(null);
+              setWinnerForm(null);
+            }
+          }}
+        >
+          <section
+            aria-labelledby="winner-form-heading"
+            aria-modal="true"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-5"
+            role="dialog"
+          >
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2
+                  id="winner-form-heading"
+                  className="text-lg font-semibold text-gray-900"
+                >
+                  {winnerEditTarget
+                    ? "አሸናፊ አርትዕ / Edit Winner"
+                    : "አሸናፊ ጨምር / Add Winner"}
+                </h2>
+                <p className="text-xs text-gray-500">
+                  Shown on the homepage የቅርብ ጊዜ አሸናፊዎች strip.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close winner form"
+                disabled={savingWinner}
+                onClick={() => {
+                  setWinnerEditTarget(null);
+                  setWinnerForm(null);
+                }}
+                className="flex size-9 shrink-0 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 disabled:opacity-60"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block sm:col-span-2">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Winner Phone Number / የአሸናፊው ስልክ
+                </span>
+                <input
+                  required
+                  type="tel"
+                  placeholder="0911XXXXXX (stored masked)"
+                  value={winnerForm.phone}
+                  onChange={(event) =>
+                    updateWinnerForm("phone", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Prize Amount Won / የተሸለመ ሽልማት (ETB)
+                </span>
+                <input
+                  required
+                  min="0"
+                  step="any"
+                  type="number"
+                  placeholder="e.g. 5000"
+                  value={winnerForm.prizeAmount}
+                  onChange={(event) =>
+                    updateWinnerForm("prizeAmount", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Lottery Round Name / የዕጣ ስም
+                </span>
+                <input
+                  list="winner-round-names"
+                  placeholder="e.g. ቀላል - kelal"
+                  value={winnerForm.roundName}
+                  onChange={(event) =>
+                    updateWinnerForm("roundName", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+                <datalist id="winner-round-names">
+                  {lotteries.map((lottery) => (
+                    <option
+                      key={String(lottery.id)}
+                      value={lottery.title}
+                    />
+                  ))}
+                </datalist>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Date / Time / ቀን እና ሰዓት
+                </span>
+                <input
+                  type="datetime-local"
+                  value={winnerForm.wonAt}
+                  onChange={(event) =>
+                    updateWinnerForm("wonAt", event.target.value)
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <label className="flex items-center gap-2.5 rounded-xl border border-gray-200 px-3 py-2.5 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={winnerForm.paid}
+                  onChange={(event) =>
+                    updateWinnerForm("paid", event.target.checked)
+                  }
+                  className="size-4 accent-emerald-600"
+                />
+                <span className="text-sm font-semibold text-gray-700">
+                  ✓ ተከፍሏል / Prize paid
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingWinner}
+                onClick={() => {
+                  setWinnerEditTarget(null);
+                  setWinnerForm(null);
+                }}
+                className="min-h-11 rounded-xl border border-gray-200 px-5 text-sm font-semibold text-gray-600 transition hover:bg-gray-50 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingWinner}
+                onClick={() => void saveWinner()}
+                className="min-h-11 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {savingWinner ? "Saving..." : "Save winner"}
               </button>
             </div>
           </section>
