@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { combineDrawDateTime } from "@/lib/lottery-display";
 
-type CountdownTone = "featured" | "light" | "urgent";
+type CountdownTone = "featured" | "gold" | "light" | "urgent";
 
 function getRemaining(targetMs: number, now: number) {
   const diff = Math.max(targetMs - now, 0);
@@ -23,6 +23,11 @@ const TONE_STYLES: Record<
     box: "bg-white/15 ring-1 ring-white/25",
     value: "text-[#FACC15]",
     label: "text-[#D1FAE5]",
+  },
+  gold: {
+    box: "bg-[#FACC15] ring-1 ring-[#EAB308]/60 shadow-sm",
+    value: "text-[#064E3B]",
+    label: "text-[#064E3B]/70",
   },
   light: {
     box: "bg-[#ECFDF5] ring-1 ring-[#064E3B]/10",

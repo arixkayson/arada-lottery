@@ -1464,7 +1464,7 @@ export default function AdminPage() {
   return (
     <>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-7">
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gray-900 px-4 py-4 text-white shadow-sm sm:px-5">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#064E3B] px-4 py-4 text-white shadow-sm sm:px-5">
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -1543,10 +1543,10 @@ export default function AdminPage() {
         >
           {(
             [
-              ["orders", "Orders Verification"],
-              ["lotteries", "Lotteries"],
-              ["winners", "የቅርብ ጊዜ አሸናፊዎች"],
-              ["settings", "መቼቶች / Settings"],
+              ["orders", "ትዕዛዞች (Orders)"],
+              ["lotteries", "ዕጣዎች (Lotteries)"],
+              ["winners", "አሸናፊዎች (Winners)"],
+              ["settings", "መቼቶች (Settings)"],
             ] as const
           ).map(([tab, label]) => (
             <button
@@ -1897,7 +1897,7 @@ export default function AdminPage() {
           <div role="tabpanel" className="space-y-5">
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
               <h2 className="text-lg font-semibold text-gray-900">
-                All Lotteries
+                ዕጣዎች / All Lotteries
               </h2>
               {loading ? (
                 <p className="mt-4 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
@@ -2212,7 +2212,7 @@ export default function AdminPage() {
 
             <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
               <h2 className="text-lg font-semibold text-gray-900">
-                Create New Lottery
+                አዲስ ዕጣ ፍጠር / Create New Lottery
               </h2>
               <form
                 onSubmit={createLottery}

@@ -278,7 +278,7 @@ function FeaturedLotteryCard({
         <CountdownTimer
           drawDate={lottery.draw_date}
           drawTime={lottery.draw_time}
-          tone="featured"
+          tone="gold"
         />
       </div>
 
@@ -809,10 +809,10 @@ async function HomeHero() {
           <span aria-hidden="true">🏆</span>
           ቀጣዩ አሸናፊ አንተ ነህ
         </span>
-        <h1 className="mt-2 max-w-2xl text-2xl font-extrabold leading-[1.15] tracking-tight text-[#064E3B] sm:text-4xl">
+        <h1 className="mt-3 mb-2 max-w-2xl text-2xl font-extrabold leading-snug tracking-tight text-[#064E3B] sm:text-4xl">
           <HeroTitle title={settings.hero_title} />
         </h1>
-        <p className="mt-1.5 max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
+        <p className="max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
           {settings.hero_subtitle}
         </p>
       </div>
@@ -827,10 +827,10 @@ function HomeHeroFallback() {
         <span aria-hidden="true">🏆</span>
         ቀጣዩ አሸናፊ አንተ ነህ
       </span>
-      <h1 className="mt-2 max-w-xl text-2xl font-extrabold leading-[1.15] tracking-tight text-[#064E3B] sm:text-4xl">
+      <h1 className="mt-3 mb-2 max-w-xl text-2xl font-extrabold leading-snug tracking-tight text-[#064E3B] sm:text-4xl">
         <HeroTitle title={DEFAULT_SITE_SETTINGS.hero_title} />
       </h1>
-      <p className="mt-1.5 max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
+      <p className="max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
         {DEFAULT_SITE_SETTINGS.hero_subtitle}
       </p>
     </div>
