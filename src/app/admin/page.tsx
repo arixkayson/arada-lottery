@@ -47,6 +47,7 @@ type NewLotteryForm = {
   liveUrl: string;
   maxTicketsPerOrder: string;
   status: LotteryStatus;
+  isUrgent: boolean;
 };
 type EditLotteryForm = NewLotteryForm & {
   prefix: string;
@@ -120,6 +121,7 @@ type AdminLottery = Pick<
   | "prize_delivered_at"
   | "is_featured"
   | "is_archived"
+  | "is_urgent"
   | "created_at"
 > & {
   active_tickets: number;
@@ -157,6 +159,7 @@ const INITIAL_LOTTERY_FORM: NewLotteryForm = {
   liveUrl: "",
   maxTicketsPerOrder: "",
   status: "open",
+  isUrgent: false,
 };
 
 function getErrorMessage(error: unknown) {
@@ -831,6 +834,7 @@ export default function AdminPage() {
           liveUrl: newLottery.liveUrl,
           maxTicketsPerOrder,
           status: newLottery.status,
+          isUrgent: newLottery.isUrgent,
         }),
       });
       const result = (await response.json()) as { error?: string };
@@ -851,7 +855,7 @@ export default function AdminPage() {
   async function deleteLottery(lottery: AdminLottery) {
     if (
       !window.confirm(
-        `Delete "${lottery.title}"? Lotteries with orders or tickets cannot be deleted.`,
+        `Delete "${lottery.title}" permanently? Any linked orders and tickets will also be removed. This cannot be undone.`,
       )
     ) {
       return;
@@ -1093,6 +1097,7 @@ export default function AdminPage() {
           : String(lottery.max_tickets_per_order),
       status: normalizeLotteryStatus(lottery.status),
       winningTicket: lottery.winning_ticket ?? "",
+      isUrgent: lottery.is_urgent === true,
     });
   }
 
@@ -1160,6 +1165,7 @@ export default function AdminPage() {
           maxTicketsPerOrder,
           status: editForm.status,
           winningTicket: editForm.winningTicket,
+          isUrgent: editForm.isUrgent,
         }),
       });
       const result = (await response.json()) as { error?: string };
@@ -1463,8 +1469,8 @@ export default function AdminPage() {
 
   return (
     <>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-7">
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#064E3B] px-4 py-4 text-white shadow-sm sm:px-5">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-3 py-4 sm:px-5 sm:py-5">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#064E3B] px-4 py-4 text-white shadow-sm sm:px-5">
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -1539,7 +1545,7 @@ export default function AdminPage() {
         <div
           role="tablist"
           aria-label="Admin sections"
-          className="mb-4 flex gap-2"
+          className="mb-4 flex gap-1.5 overflow-x-auto pb-0.5"
         >
           {(
             [
@@ -1555,7 +1561,7 @@ export default function AdminPage() {
               role="tab"
               aria-selected={activeTab === tab}
               onClick={() => setActiveTab(tab)}
-              className={`min-h-10 rounded-full px-4 text-sm font-semibold transition ${
+              className={`min-h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition sm:text-sm ${
                 activeTab === tab
                   ? "bg-emerald-700 text-white shadow-sm"
                   : "bg-white text-gray-600 ring-1 ring-gray-200 hover:text-emerald-700"
@@ -1976,6 +1982,11 @@ export default function AdminPage() {
                                 Archived
                               </span>
                             )}
+                            {lottery.is_urgent && (
+                              <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700 ring-1 ring-red-300">
+                                🚨 Urgent
+                              </span>
+                            )}
                             <span
                               className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${statusClasses(lottery.status)}`}
                             >
@@ -2199,7 +2210,7 @@ export default function AdminPage() {
                             onClick={() => void deleteLottery(lottery)}
                             className="min-h-10 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60"
                           >
-                            Delete
+                            ሰርዝ (Delete)
                           </button>
                         </div>
                         )}
@@ -2429,6 +2440,22 @@ export default function AdminPage() {
                       </option>
                     ))}
                   </select>
+                </label>
+                <label className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50/60 px-3 py-2.5 sm:col-span-2 lg:col-span-3">
+                  <input
+                    type="checkbox"
+                    checked={newLottery.isUrgent}
+                    onChange={(event) =>
+                      setNewLottery((form) => ({
+                        ...form,
+                        isUrgent: event.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-red-600"
+                  />
+                  <span className="text-xs font-semibold text-red-800">
+                    Urgent / በቀይ አሳይ (ጊዜው እያለቀ ነው)
+                  </span>
                 </label>
                 <div className="flex items-end sm:col-span-2 lg:col-span-3">
                   <button
@@ -2852,6 +2879,37 @@ export default function AdminPage() {
                     )}
                   </span>
                 )}
+                <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-gray-500">
+                    Quick set:
+                  </span>
+                  {[1, 3, 7, 15, 30].map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      onClick={() =>
+                        updateEditForm("durationDays", String(days))
+                      }
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        Number(editForm.durationDays) === days
+                          ? "border-emerald-600 bg-emerald-50 text-emerald-800"
+                          : "border-gray-200 text-gray-500 hover:border-emerald-300 hover:text-emerald-700"
+                      }`}
+                    >
+                      {days} ቀን
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateEditForm("durationDays", "1");
+                      updateEditForm("isUrgent", true);
+                    }}
+                    className="rounded-full border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 transition hover:bg-red-100"
+                  >
+                    1 ቀን አድርግ
+                  </button>
+                </span>
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
@@ -2926,6 +2984,19 @@ export default function AdminPage() {
                   placeholder="e.g. 34"
                   className="h-10 w-full rounded-lg border border-gray-200 px-3 font-mono text-sm text-gray-800 outline-none placeholder:font-sans placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 />
+              </label>
+              <label className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50/60 px-3 py-2.5 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={editForm.isUrgent}
+                  onChange={(event) =>
+                    updateEditForm("isUrgent", event.target.checked)
+                  }
+                  className="h-4 w-4 accent-red-600"
+                />
+                <span className="text-xs font-semibold text-red-800">
+                  Urgent / በቀይ አሳይ (ጊዜው እያለቀ ነው) — auto when ≤ 1 day left
+                </span>
               </label>
             </div>
 

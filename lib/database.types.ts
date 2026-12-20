@@ -23,6 +23,7 @@ export type LotteryRow = {
   prize_delivered: boolean;
   prize_delivered_at: string | null;
   is_featured: boolean;
+  is_urgent: boolean;
   is_archived: boolean;
   created_at: string;
 };

@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/adminAccess";
 import { isSameOriginRequest } from "@/lib/adminSession";
 import { jsonNoStore } from "@/lib/api-response";
@@ -125,6 +126,7 @@ export async function POST(request: Request) {
         won_at: normalizeWonAt(body.wonAt) ?? new Date().toISOString(),
       });
       if (error) return jsonNoStore({ error: error.message }, 500);
+      revalidatePath("/", "layout");
       return jsonNoStore({ ok: true }, 201);
     }
 
@@ -146,6 +148,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (error) return jsonNoStore({ error: error.message }, 500);
       if (!data) return jsonNoStore({ error: "Winner not found." }, 404);
+      revalidatePath("/", "layout");
       return jsonNoStore({ ok: true });
     }
 
@@ -161,6 +164,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (error) return jsonNoStore({ error: error.message }, 500);
       if (!data) return jsonNoStore({ error: "Winner not found." }, 404);
+      revalidatePath("/", "layout");
       return jsonNoStore({ ok: true, paid: body.paid });
     }
 
@@ -210,6 +214,7 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (error) return jsonNoStore({ error: error.message }, 500);
     if (!data) return jsonNoStore({ error: "Winner not found." }, 404);
+    revalidatePath("/", "layout");
     return jsonNoStore({ ok: true });
   } catch (error) {
     console.error("Could not update recent winner.", error);

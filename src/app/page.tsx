@@ -32,6 +32,7 @@ type HomeLottery = Pick<
   | "winner_video_url"
   | "drawn_at"
   | "is_featured"
+  | "is_urgent"
   | "is_archived"
   | "created_at"
 >;
@@ -76,7 +77,7 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   const { data: lotteryData, error: lotteryError } = await supabase
     .from("lotteries")
     .select(
-      "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_archived, created_at",
+      "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_urgent, is_archived, created_at",
     )
     .order("created_at", { ascending: false });
 
@@ -190,6 +191,7 @@ function remainingMs(lottery: HomeLottery) {
 }
 
 function isUrgent(lottery: HomeLottery) {
+  if (lottery.is_urgent) return true;
   const remaining = remainingMs(lottery);
   return Number.isFinite(remaining) && remaining > 0 && remaining < DAY_MS;
 }
@@ -223,86 +225,82 @@ function FeaturedLotteryCard({
   const available = Math.max(total - taken, 0);
   const progress = total > 0 ? Math.min((taken / total) * 100, 100) : 0;
   const urgent = isUrgent(lottery);
+  const prizeDisplay = formatPrizeDisplay(lottery.prize_title);
+  const prizeIsMoney = prizeDisplay.endsWith(" ብር");
+  const prizeAmount = prizeIsMoney
+    ? prizeDisplay.slice(0, -" ብር".length).trim()
+    : prizeDisplay;
 
   return (
-    <article className="relative overflow-hidden rounded-3xl bg-[#064E3B] p-4 text-white shadow-lg shadow-[#064E3B]/20 sm:p-6">
+    <article className="relative overflow-hidden rounded-3xl bg-[#E5F3FF] p-4 text-[#0C4A6E] shadow-sm ring-1 ring-sky-200/70 sm:p-5">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-[#FACC15]/10 blur-2xl"
+        className="pointer-events-none absolute -top-16 -right-16 size-44 rounded-full bg-[#B5E6FF]/60 blur-2xl"
       />
       <div className="relative flex items-center justify-between gap-3">
-        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-extrabold text-white ring-1 ring-white/15 sm:text-sm">
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[#B5E6FF]/80 px-3 py-1 text-xs font-extrabold text-[#0C4A6E] ring-1 ring-sky-200 sm:text-sm">
           <span
             aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-[#FACC15]"
+            className="size-2 shrink-0 rounded-full bg-[#EA580C]"
           />
           <span className="whitespace-nowrap">ትልቁ ዕጣ</span>
         </span>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           {urgent && (
-            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#DC2626] px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm sm:px-3 sm:text-xs">
-              ⏳ ጊዜው እያለቀ ነው! ቶሎ ቁረጥ!
+            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[10px] font-extrabold text-[#DC2626] ring-1 ring-[#DC2626]/20 sm:px-3 sm:text-xs">
+              ⏳ ጊዜው እያለቀ ነው!
             </span>
           )}
-          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FACC15] px-3 py-1 text-[11px] font-extrabold text-[#064E3B] shadow-sm sm:px-3.5 sm:text-xs">
+          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#EA580C] px-3 py-1 text-[11px] font-extrabold text-white shadow-sm sm:px-3.5 sm:text-xs">
             ቲኬት {lottery.ticket_price.toLocaleString()} ብር
           </span>
         </div>
       </div>
 
-      <div className="relative mx-auto mt-4 max-w-md rounded-2xl border-2 border-[#FACC15]/60 bg-[#0B6B46]/40 px-3 py-4 text-center sm:mt-5 sm:px-6 sm:py-5">
-        <span
-          aria-hidden="true"
-          className="absolute top-3 left-4 text-lg text-[#FACC15]"
-        >
-          ✦
-        </span>
-        <span
-          aria-hidden="true"
-          className="absolute top-3 right-4 text-lg text-[#FACC15]"
-        >
-          ✦
-        </span>
-        <p className="text-xs font-bold tracking-wider text-[#FACC15] uppercase sm:text-sm">
+      <div className="relative mx-auto mt-5 max-w-md">
+        <span className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-amber-500 px-4 py-1 text-[11px] font-extrabold whitespace-nowrap text-[#0C4A6E] shadow-sm sm:text-xs">
           ዋናው ሽልማት
-        </p>
-        <p className="mt-1.5 text-4xl font-black tracking-tight text-[#FACC15] sm:text-6xl">
-          {formatPrizeDisplay(lottery.prize_title)}
-        </p>
+        </span>
+        <div className="rounded-2xl border border-amber-400/90 bg-white px-4 py-5 text-center shadow-sm sm:px-6">
+          <p className="text-4xl font-black tracking-wide text-[#F95700] sm:text-5xl">
+            {prizeAmount}
+            {prizeIsMoney && (
+              <span className="ml-2 text-2xl font-extrabold text-[#0C4A6E] sm:text-3xl">
+                ብር
+              </span>
+            )}
+          </p>
+        </div>
       </div>
 
       <div className="relative mt-4">
-        <p className="mb-2 text-center text-xs font-bold text-[#D1FAE5] sm:text-sm">
+        <p className="mb-2 text-center text-xs font-bold text-[#0C4A6E] sm:text-sm">
           ዕጣው እስኪወጣ
         </p>
         <CountdownTimer
           drawDate={lottery.draw_date}
           drawTime={lottery.draw_time}
-          tone="gold"
+          tone="sky"
         />
       </div>
 
       <div className="relative mt-4">
-        <div className="flex items-center justify-between gap-2 text-xs font-bold">
-          <span className="text-[#D1FAE5]">
+        <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#0C4A6E]">
+          <span>
             {taken.toLocaleString()} ከ {total.toLocaleString()} ተይዘዋል
           </span>
-          <span className="text-[#FACC15]">
-            {available.toLocaleString()} ቀርተዋል
-          </span>
+          <span>{available.toLocaleString()} ቀርተዋል</span>
         </div>
         <div
           aria-label={`${Math.round(progress)}% of tickets taken`}
-          className="mt-2 h-3 overflow-hidden rounded-full bg-white/15"
+          className="mt-2 h-3 overflow-hidden rounded-full bg-[#B8E4FA]"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progress)}
         >
           <div
-            className={`h-full rounded-full transition-all ${
-              progress >= 80 ? "bg-[#F97316]" : "bg-[#FACC15]"
-            }`}
+            className="h-full rounded-full bg-[#F97316] transition-all"
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -311,7 +309,7 @@ function FeaturedLotteryCard({
       <Link
         href={`/lotteries/${lottery.id}`}
         prefetch={true}
-        className="relative mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
+        className="relative mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#E85500] px-5 py-3 text-base font-extrabold text-white shadow-md transition hover:bg-[#D14A00] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EA580C]"
       >
         <span>ቁጥር ምረጥ</span>
         <span aria-hidden="true">→</span>
@@ -319,7 +317,7 @@ function FeaturedLotteryCard({
       <Link
         href={`/lotteries/${lottery.id}/participants`}
         prefetch={false}
-        className="relative mt-2.5 flex items-center justify-center text-xs font-semibold text-[#A7F3D0] transition hover:text-white hover:underline"
+        className="relative mt-2 flex items-center justify-center text-xs font-semibold text-[#0369A1] transition hover:text-[#0C4A6E] hover:underline"
       >
         የተሳታፊዎች ዝርዝር
       </Link>

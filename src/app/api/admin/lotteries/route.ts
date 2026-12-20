@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/adminAccess";
 import { isSameOriginRequest } from "@/lib/adminSession";
 import { jsonNoStore } from "@/lib/api-response";
@@ -25,6 +26,7 @@ type LotteryActionBody = {
   winningTicket?: unknown;
   winnerVideoUrl?: unknown;
   featured?: unknown;
+  isUrgent?: unknown;
   isArchived?: unknown;
 };
 
@@ -98,32 +100,20 @@ function normalizeDrawTime(value: unknown): string | null {
 
 async function deleteLottery(lotteryId: DatabaseId) {
   const supabase = createSupabaseAdminClient();
-  const [orders, tickets] = await Promise.all([
-    supabase
-      .from("orders")
-      .select("id", { count: "exact", head: true })
-      .eq("lottery_id", lotteryId),
-    supabase
-      .from("tickets")
-      .select("id", { count: "exact", head: true })
-      .eq("lottery_id", lotteryId),
-  ]);
-  if (orders.error || tickets.error) {
-    throw new Error(
-      orders.error?.message ??
-        tickets.error?.message ??
-        "Could not check lottery references.",
-    );
-  }
-  if ((orders.count ?? 0) > 0 || (tickets.count ?? 0) > 0) {
-    return jsonNoStore(
-      {
-        error:
-          "Lotteries with orders or tickets cannot be deleted. Archive it instead to keep sales history.",
-      },
-      409,
-    );
-  }
+
+  // Hard delete: remove child rows first so FK constraints never throw.
+  // Tickets reference both lotteries and orders; orders reference lotteries.
+  const { error: ticketsError } = await supabase
+    .from("tickets")
+    .delete()
+    .eq("lottery_id", lotteryId);
+  if (ticketsError) throw new Error(ticketsError.message);
+
+  const { error: ordersError } = await supabase
+    .from("orders")
+    .delete()
+    .eq("lottery_id", lotteryId);
+  if (ordersError) throw new Error(ordersError.message);
 
   const { data, error } = await supabase
     .from("lotteries")
@@ -133,6 +123,7 @@ async function deleteLottery(lotteryId: DatabaseId) {
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return jsonNoStore({ error: "Lottery not found." }, 404);
+  revalidatePath("/", "layout");
   return jsonNoStore({ ok: true });
 }
 
@@ -203,9 +194,11 @@ export async function POST(request: Request) {
         status: isLotteryStatus(body.status) ? body.status : "open",
         winning_ticket: null,
         is_featured: false,
+        is_urgent: body.isUrgent === true,
         is_archived: false,
       });
       if (error) return jsonNoStore({ error: error.message }, 500);
+      revalidatePath("/", "layout");
       return jsonNoStore({ ok: true }, 201);
     }
 
@@ -240,6 +233,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (error) return jsonNoStore({ error: error.message }, 500);
       if (!data) return jsonNoStore({ error: "Lottery not found." }, 404);
+      revalidatePath("/", "layout");
       return jsonNoStore({ ok: true, is_featured: data.is_featured });
     }
 
@@ -255,6 +249,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (error) return jsonNoStore({ error: error.message }, 500);
       if (!data) return jsonNoStore({ error: "Lottery not found." }, 404);
+      revalidatePath("/", "layout");
       return jsonNoStore({ ok: true, is_archived: data.is_archived });
     }
 
@@ -323,6 +318,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (error) return jsonNoStore({ error: error.message }, 500);
       if (!data) return jsonNoStore({ error: "Lottery not found." }, 404);
+      revalidatePath("/", "layout");
       return jsonNoStore({ ok: true });
     }
 
@@ -464,6 +460,13 @@ export async function POST(request: Request) {
       updates.winner_video_url = normalizeLiveUrl(body.winnerVideoUrl);
     }
 
+    if (body.isUrgent !== undefined) {
+      if (typeof body.isUrgent !== "boolean") {
+        return jsonNoStore({ error: "Invalid urgent flag." }, 400);
+      }
+      updates.is_urgent = body.isUrgent;
+    }
+
     if (Object.keys(updates).length === 0) {
       return jsonNoStore({ error: "No changes were provided." }, 400);
     }
@@ -476,6 +479,7 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (error) return jsonNoStore({ error: error.message }, 500);
     if (!data) return jsonNoStore({ error: "Lottery not found." }, 404);
+    revalidatePath("/", "layout");
     return jsonNoStore({ ok: true });
   } catch (error) {
     console.error("Could not update lottery.", error);

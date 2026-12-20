@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/adminAccess";
 import { isSameOriginRequest } from "@/lib/adminSession";
 import { jsonNoStore } from "@/lib/api-response";
@@ -136,6 +137,7 @@ export async function POST(request: Request) {
       );
     }
 
+    revalidatePath("/", "layout");
     return jsonNoStore({ ok: true });
   } catch (error) {
     console.error("Could not update order status.", error);

@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/adminAccess";
 import { isSameOriginRequest } from "@/lib/adminSession";
 import { jsonNoStore } from "@/lib/api-response";
@@ -278,6 +279,7 @@ export async function POST(request: Request) {
       );
     }
 
+    revalidatePath("/", "layout");
     return jsonNoStore({
       ok: true,
       winnerTicketNumber: winningTicket.ticket_number,
@@ -384,6 +386,7 @@ export async function PATCH(request: Request) {
       return jsonNoStore({ error: "Lottery not found." }, 404);
     }
 
+    revalidatePath("/", "layout");
     return jsonNoStore({ ok: true, ...updated });
   } catch (error) {
     console.error("Could not update lottery winner details.", error);
