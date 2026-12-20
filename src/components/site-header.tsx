@@ -85,10 +85,18 @@ export default function SiteHeader() {
         aria-label="Main navigation"
         className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:px-6"
       >
-        <Link href="/" className="flex min-w-0 shrink-0 items-center gap-2">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#064E3B] shadow-sm sm:size-10">
-            <TrophyIcon className="size-4 text-[#FACC15] sm:size-5" />
-          </span>
+        <Link
+          href="/"
+          className="flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/arada-logo.svg"
+            alt="አራዳ ዲጂታል ሎተሪ logo"
+            width={40}
+            height={40}
+            className="size-9 shrink-0 rounded-xl sm:size-10"
+          />
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="whitespace-nowrap text-base font-extrabold tracking-tight text-[#064E3B] sm:text-xl">
               አራዳ
@@ -99,7 +107,7 @@ export default function SiteHeader() {
           </span>
         </Link>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap sm:gap-2">
           <span className="hidden text-xs font-medium text-[#6B7280] sm:inline">
             በ Telebirr ወይም በባንክ
           </span>

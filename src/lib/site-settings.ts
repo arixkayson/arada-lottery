@@ -15,8 +15,7 @@ export type SiteSettings = {
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   announcement_banner: "",
   hero_title: "ዛሬ የአንተ ቀን ሊሆን ይችላል!",
-  hero_subtitle:
-    "አሁኑኑ ቁጥርህን ምረጥና በቀላሉ በቴሌብር ወይም በባንክ ክፈል።",
+  hero_subtitle: "ቁጥርህን ምረጥና በቴሌብር ወይም በባንክ ክፈል።",
   support_phone: siteConfig.supportPhone,
   telegram_url: siteConfig.telegramUrl,
   payment_instructions: "",

@@ -1,8 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import TicketStubDivider from "@/components/ticket-stub-divider";
+import CountdownTimer from "@/components/countdown-timer";
 import HomeTicketLookup from "@/components/home-ticket-lookup";
 import {
+  combineDrawDateTime,
   daysUntilDrawAmharic,
   formatDrawDate,
   formatPrizeDisplay,
@@ -39,7 +40,14 @@ type HomeLotteriesData = {
   error: string;
 };
 
+type RecentWinner = {
+  phoneMasked: string;
+  prizeDisplay: string;
+  drawnAt: string;
+};
+
 const OPEN_STATUSES = ["active", "open"];
+const DAY_MS = 86_400_000;
 
 function isOpenStatus(status: string) {
   return OPEN_STATUSES.includes(status.toLowerCase());
@@ -120,63 +128,152 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   };
 }
 
-function FeaturedLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: number }) {
+async function loadRecentWinner(): Promise<RecentWinner | null> {
+  const { data, error } = await supabase
+    .from("lotteries")
+    .select("prize_title, winner_phone_masked, drawn_at")
+    .eq("status", "completed")
+    .not("drawn_at", "is", null)
+    .not("winner_phone_masked", "is", null)
+    .order("drawn_at", { ascending: false })
+    .limit(1);
+
+  if (error || !data || data.length === 0) return null;
+
+  const row = data[0];
+  return {
+    phoneMasked: row.winner_phone_masked ?? "",
+    prizeDisplay: formatPrizeDisplay(row.prize_title),
+    drawnAt: row.drawn_at ?? "",
+  };
+}
+
+function drawTimestamp(lottery: HomeLottery) {
+  const source = combineDrawDateTime(lottery.draw_date, lottery.draw_time);
+  if (!source) return NaN;
+  return new Date(source).getTime();
+}
+
+function remainingMs(lottery: HomeLottery) {
+  const target = drawTimestamp(lottery);
+  return Number.isFinite(target) ? target - Date.now() : NaN;
+}
+
+function isUrgent(lottery: HomeLottery) {
+  const remaining = remainingMs(lottery);
+  return Number.isFinite(remaining) && remaining > 0 && remaining < DAY_MS;
+}
+
+function isNearlyFull(lottery: HomeLottery, taken: number) {
+  const total = Math.max(lottery.total_tickets, 0);
+  return total > 0 && taken / total >= 0.8;
+}
+
+function relativeTimeAmharic(iso: string) {
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return "";
+  const diff = Date.now() - time;
+  if (diff < 0) return "አሁን";
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return `${Math.max(minutes, 1)} ደቂቃ በፊት`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ሰዓት በፊት`;
+  const days = Math.floor(hours / 24);
+  return `${days} ቀን በፊት`;
+}
+
+function FeaturedLotteryCard({
+  lottery,
+  taken,
+}: {
+  lottery: HomeLottery;
+  taken: number;
+}) {
   const total = Math.max(lottery.total_tickets, 0);
   const available = Math.max(total - taken, 0);
+  const progress = total > 0 ? Math.min((taken / total) * 100, 100) : 0;
 
   return (
-    <article className="relative overflow-hidden rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/15 sm:p-7">
-      <div className="flex items-center justify-between gap-3">
-        <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-sm font-bold text-white ring-1 ring-white/15">
+    <article className="relative overflow-hidden rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/20 sm:p-7">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-[#FACC15]/10 blur-2xl"
+      />
+      <div className="relative flex items-center justify-between gap-3">
+        <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-extrabold text-white ring-1 ring-white/15">
           <span
             aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-[#FACC15]"
+            className="size-2.5 shrink-0 rounded-full bg-[#FACC15]"
           />
-          <span className="truncate">{lottery.title}</span>
+          <span className="whitespace-nowrap">ትልቁ ዕጣ</span>
         </span>
-        <span className="inline-flex shrink-0 items-center rounded-full bg-[#DC2626] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
-          {daysUntilDrawAmharic(
-            lottery.draw_date,
-            lottery.draw_time,
-            lottery.status,
-          )}
+        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm">
+          ቲኬት {lottery.ticket_price.toLocaleString()} ብር
         </span>
       </div>
 
-      <div className="mt-6 text-center sm:mt-7">
-        <p className="text-xs font-semibold tracking-wider text-[#A7F3D0] uppercase sm:text-sm">
+      <div className="relative mx-auto mt-6 max-w-md rounded-3xl border-2 border-[#FACC15]/60 bg-[#0B6B46]/40 px-4 py-6 text-center sm:mt-7 sm:px-6">
+        <span
+          aria-hidden="true"
+          className="absolute top-3 left-4 text-lg text-[#FACC15]"
+        >
+          ✦
+        </span>
+        <span
+          aria-hidden="true"
+          className="absolute top-3 right-4 text-lg text-[#FACC15]"
+        >
+          ✦
+        </span>
+        <p className="text-xs font-bold tracking-wider text-[#FACC15] uppercase sm:text-sm">
           ዋናው ሽልማት
         </p>
-        <p className="mt-2 text-4xl font-extrabold tracking-tight text-[#FACC15] sm:text-5xl">
+        <p className="mt-2 text-4xl font-extrabold tracking-tight text-[#FACC15] sm:text-6xl">
           {formatPrizeDisplay(lottery.prize_title)}
         </p>
       </div>
 
-      <TicketStubDivider variant="hero" />
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <p className="text-xs font-medium text-[#A7F3D0]">ቲኬት</p>
-          <p className="mt-1 text-lg font-extrabold text-white">
-            {lottery.ticket_price.toLocaleString()} ብር
-          </p>
-        </div>
-        <div className="text-right">
-          <p className="text-xs font-medium text-[#A7F3D0]">ዕጣ የሚወጣው</p>
-          <p className="mt-1 text-base font-bold text-white sm:text-lg">
-            {formatDrawDate(lottery.draw_date, lottery.draw_time)}
-          </p>
-        </div>
+      <div className="relative mt-6">
+        <p className="mb-2.5 text-center text-sm font-bold text-[#D1FAE5]">
+          ዕጣው እስኪወጣ
+        </p>
+        <CountdownTimer
+          drawDate={lottery.draw_date}
+          drawTime={lottery.draw_time}
+          tone="featured"
+        />
       </div>
 
-      <p className="mt-4 text-center text-xs font-medium text-[#D1FAE5]">
-        {available} ከ {total} ቁጥሮች ክፍት ናቸው
-      </p>
+      <div className="relative mt-5">
+        <div className="flex items-center justify-between gap-2 text-xs font-bold">
+          <span className="text-[#D1FAE5]">
+            {taken.toLocaleString()} ከ {total.toLocaleString()} ተይዘዋል
+          </span>
+          <span className="text-[#FACC15]">
+            {available.toLocaleString()} ቀርተዋል
+          </span>
+        </div>
+        <div
+          aria-label={`${Math.round(progress)}% of tickets taken`}
+          className="mt-2 h-3 overflow-hidden rounded-full bg-white/15"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress)}
+        >
+          <div
+            className={`h-full rounded-full transition-all ${
+              progress >= 80 ? "bg-[#F97316]" : "bg-[#FACC15]"
+            }`}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </div>
 
       <Link
         href={`/lotteries/${lottery.id}`}
         prefetch={true}
-        className="mt-4 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
+        className="relative mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3.5 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
       >
         <span>ቁጥር ምረጥ</span>
         <span aria-hidden="true">→</span>
@@ -184,7 +281,7 @@ function FeaturedLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: 
       <Link
         href={`/lotteries/${lottery.id}/participants`}
         prefetch={false}
-        className="mt-2.5 flex items-center justify-center text-xs font-semibold text-[#A7F3D0] transition hover:text-white hover:underline"
+        className="relative mt-2.5 flex items-center justify-center text-xs font-semibold text-[#A7F3D0] transition hover:text-white hover:underline"
       >
         የተሳታፊዎች ዝርዝር
       </Link>
@@ -192,55 +289,86 @@ function FeaturedLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: 
   );
 }
 
-function SecondaryLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken: number }) {
+function SecondaryLotteryCard({
+  lottery,
+  taken,
+}: {
+  lottery: HomeLottery;
+  taken: number;
+}) {
   const total = Math.max(lottery.total_tickets, 0);
+  const available = Math.max(total - taken, 0);
   const progress = total > 0 ? Math.min((taken / total) * 100, 100) : 0;
+  const urgent = isUrgent(lottery);
+  const nearlyFull = isNearlyFull(lottery, taken);
 
   return (
     <article className="relative overflow-hidden rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-[#064E3B] px-3 py-1 text-sm font-bold text-white">
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-[#FACC15]"
-          />
-          <span className="truncate">{lottery.title}</span>
-        </span>
-        <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-[#6B7280]">
-          {formatDrawDate(lottery.draw_date, lottery.draw_time)}
-        </span>
-      </div>
-
-      <div className="mt-4">
-        <p className="text-xs font-medium text-[#6B7280]">ሽልማት</p>
-        <p className="mt-1 text-3xl font-extrabold tracking-tight text-[#0B6B46]">
-          {formatPrizeDisplay(lottery.prize_title)}
-        </p>
-      </div>
-
-      <TicketStubDivider variant="light" />
-
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-[#6B7280]">
-          {taken} ከ {total} ተይዘዋል
-        </span>
-        <span className="font-bold text-[#111827]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-[#064E3B] px-3 py-1 text-sm font-bold text-white">
+            <span
+              aria-hidden="true"
+              className="size-2 shrink-0 rounded-full bg-[#FACC15]"
+            />
+            <span className="truncate">{lottery.title}</span>
+          </span>
+          {urgent && (
+            <span className="inline-flex shrink-0 items-center rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[11px] font-extrabold text-[#DC2626] ring-1 ring-[#DC2626]/20">
+              ዛሬ ይወጣል
+            </span>
+          )}
+          {nearlyFull && (
+            <span className="inline-flex shrink-0 items-center rounded-full bg-[#FEF3C7] px-2.5 py-1 text-[11px] font-extrabold text-[#B45309] ring-1 ring-[#F59E0B]/30">
+              ሊሞላ ነው!
+            </span>
+          )}
+        </div>
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-[#EBF1EE] px-3 py-1 text-xs font-extrabold text-[#064E3B]">
           ቲኬት {lottery.ticket_price.toLocaleString()} ብር
         </span>
       </div>
 
-      <div
-        aria-label={`${Math.round(progress)}% of tickets taken`}
-        className="mt-2.5 h-2.5 overflow-hidden rounded-full bg-[#E5E7EB]"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(progress)}
-      >
-        <div
-          className="h-full rounded-full bg-[#DC2626] transition-all"
-          style={{ width: `${progress}%` }}
+      <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-[#FFFBEB] px-4 py-3 ring-1 ring-[#FACC15]/40">
+        <span className="text-xs font-bold text-[#92400E]">ሽልማት</span>
+        <span className="text-xl font-extrabold tracking-tight text-[#B45309] sm:text-2xl">
+          {formatPrizeDisplay(lottery.prize_title)}
+        </span>
+      </div>
+
+      <div className="mt-4">
+        <p className="mb-2 text-xs font-bold text-[#6B7280]">ዕጣው እስኪወጣ</p>
+        <CountdownTimer
+          drawDate={lottery.draw_date}
+          drawTime={lottery.draw_time}
+          tone={urgent ? "urgent" : "light"}
         />
+      </div>
+
+      <div className="mt-4">
+        <div className="flex items-center justify-between gap-2 text-xs font-bold">
+          <span className="text-[#374151]">
+            {taken.toLocaleString()} ከ {total.toLocaleString()} ተይዘዋል
+          </span>
+          <span className="text-[#6B7280]">
+            {available.toLocaleString()} ቀርተዋል
+          </span>
+        </div>
+        <div
+          aria-label={`${Math.round(progress)}% of tickets taken`}
+          className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#E5E7EB]"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress)}
+        >
+          <div
+            className={`h-full rounded-full transition-all ${
+              progress >= 80 ? "bg-[#DC2626]" : "bg-[#0B6B46]"
+            }`}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
       </div>
 
       <Link
@@ -259,6 +387,62 @@ function SecondaryLotteryCard({ lottery, taken }: { lottery: HomeLottery; taken:
         የተሳታፊዎች ዝርዝር
       </Link>
     </article>
+  );
+}
+
+function RecentWinnerStrip() {
+  return (
+    <Suspense fallback={null}>
+      <RecentWinnerBanner />
+    </Suspense>
+  );
+}
+
+async function RecentWinnerBanner() {
+  const winner = await loadRecentWinner();
+  if (!winner) return null;
+
+  const when = relativeTimeAmharic(winner.drawnAt);
+
+  return (
+    <div className="flex items-center gap-3 rounded-3xl bg-[#FACC15] px-4 py-3.5 text-[#064E3B] shadow-sm ring-1 ring-[#EAB308]/40 sm:px-5">
+      <span
+        aria-hidden="true"
+        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#064E3B] text-lg text-[#FACC15]"
+      >
+        🏆
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-extrabold">
+          {winner.phoneMasked}
+          {when && <span className="font-semibold opacity-80"> · {when}</span>}
+        </p>
+        <p className="text-base font-extrabold sm:text-lg">
+          {winner.prizeDisplay} ወሰደ
+        </p>
+      </div>
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#064E3B] px-3 py-1.5 text-xs font-extrabold whitespace-nowrap text-white">
+        <span aria-hidden="true">✓</span> ተከፍሏል
+      </span>
+    </div>
+  );
+}
+
+function GuideStrip() {
+  const steps = ["① ቁጥር ምረጥ", "② ክፈል", "③ ዕጣ ጠብቅ"];
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl bg-white px-4 py-3.5 text-sm font-bold text-[#064E3B] shadow-sm ring-1 ring-[#064E3B]/10 sm:text-base">
+      {steps.map((step, index) => (
+        <span key={step} className="inline-flex items-center gap-2">
+          {index > 0 && (
+            <span aria-hidden="true" className="text-[#FACC15]">
+              ›
+            </span>
+          )}
+          {step}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -440,22 +624,38 @@ async function HomeLotteryList() {
   return (
     <>
       {featuredLottery && (
-        <FeaturedLotteryCard
-          lottery={featuredLottery}
-          taken={takenCounts[String(featuredLottery.id)] ?? 0}
-        />
+        <div className="space-y-4">
+          <FeaturedLotteryCard
+            lottery={featuredLottery}
+            taken={takenCounts[String(featuredLottery.id)] ?? 0}
+          />
+          <RecentWinnerStrip />
+        </div>
       )}
 
       {secondaryLotteries.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {secondaryLotteries.map((lottery) => (
-            <SecondaryLotteryCard
-              key={String(lottery.id)}
-              lottery={lottery}
-              taken={takenCounts[String(lottery.id)] ?? 0}
-            />
-          ))}
-        </div>
+        <section aria-labelledby="other-lotteries-heading" className="space-y-4">
+          <div className="flex items-center justify-between gap-3 px-1">
+            <h2
+              id="other-lotteries-heading"
+              className="text-lg font-extrabold tracking-tight text-[#064E3B] sm:text-xl"
+            >
+              ሌሎች ክፍት ዕጣዎች
+            </h2>
+            <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-extrabold text-[#064E3B] shadow-sm ring-1 ring-[#064E3B]/10">
+              {secondaryLotteries.length} ዕጣዎች
+            </span>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {secondaryLotteries.map((lottery) => (
+              <SecondaryLotteryCard
+                key={String(lottery.id)}
+                lottery={lottery}
+                taken={takenCounts[String(lottery.id)] ?? 0}
+              />
+            ))}
+          </div>
+        </section>
       )}
 
       {active.length === 0 && (
@@ -485,16 +685,16 @@ function HomeLotteriesSkeleton() {
     <div aria-busy="true" aria-hidden="true" className="space-y-5">
       <section className="animate-pulse rounded-3xl bg-[#064E3B] p-5 shadow-lg shadow-[#064E3B]/15 sm:p-7">
         <div className="flex items-center justify-between gap-3">
-          <div className="h-8 w-40 rounded-full bg-white/15" />
-          <div className="h-7 w-24 rounded-full bg-[#DC2626]/70" />
+          <div className="h-8 w-32 rounded-full bg-white/15" />
+          <div className="h-7 w-28 rounded-full bg-[#FACC15]/40" />
         </div>
-        <div className="mx-auto mt-6 h-11 w-2/3 rounded-xl bg-[#FACC15]/30" />
-        <div className="my-6 border-t-2 border-dashed border-white/20" />
-        <div className="grid grid-cols-2 gap-4">
-          <div className="h-10 w-28 rounded-lg bg-white/15" />
-          <div className="ml-auto h-10 w-32 rounded-lg bg-white/15" />
+        <div className="mx-auto mt-6 h-40 w-full max-w-md rounded-3xl bg-white/10" />
+        <div className="mt-6 grid grid-cols-4 gap-2">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="h-16 rounded-2xl bg-white/10" />
+          ))}
         </div>
-        <div className="mt-4 h-12 w-full rounded-2xl bg-[#FACC15]/30" />
+        <div className="mt-5 h-12 w-full rounded-2xl bg-[#FACC15]/30" />
       </section>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -505,18 +705,42 @@ function HomeLotteriesSkeleton() {
           >
             <div className="flex items-center justify-between gap-3">
               <div className="h-7 w-32 rounded-full bg-[#064E3B]/15" />
-              <div className="h-5 w-20 rounded-full bg-[#EBF1EE]" />
+              <div className="h-6 w-24 rounded-full bg-[#EBF1EE]" />
             </div>
-            <div className="mt-4 h-3 w-16 rounded bg-[#EBF1EE]" />
-            <div className="mt-2 h-9 w-40 rounded-lg bg-[#EBF1EE]" />
-            <div className="my-5 border-t-2 border-dashed border-[#064E3B]/10" />
-            <div className="h-4 w-full rounded bg-[#EBF1EE]" />
-            <div className="mt-2.5 h-2.5 w-full rounded-full bg-[#EBF1EE]" />
-            <div className="mt-5 h-12 w-full rounded-2xl bg-[#EBF1EE]" />
+            <div className="mt-4 h-14 rounded-2xl bg-[#FFFBEB]" />
+            <div className="mt-4 grid grid-cols-4 gap-2">
+              {Array.from({ length: 4 }, (_, cell) => (
+                <div key={cell} className="h-14 rounded-2xl bg-[#EBF1EE]" />
+              ))}
+            </div>
+            <div className="mt-4 h-12 w-full rounded-2xl bg-[#EBF1EE]" />
           </section>
         ))}
       </div>
     </div>
+  );
+}
+
+function HeroTitle({ title }: { title: string }) {
+  const highlight = "የአንተ ቀን";
+  const index = title.indexOf(highlight);
+
+  if (index === -1) {
+    return (
+      <span className="bg-[linear-gradient(transparent_62%,rgba(250,204,21,0.45)_62%)]">
+        {title}
+      </span>
+    );
+  }
+
+  return (
+    <>
+      {title.slice(0, index)}
+      <span className="rounded-xl bg-[#FACC15] px-2 py-0.5 text-[#064E3B] shadow-sm">
+        {highlight}
+      </span>
+      {title.slice(index + highlight.length)}
+    </>
   );
 }
 
@@ -538,10 +762,8 @@ async function HomeHero() {
           <span aria-hidden="true">🏆</span>
           ቀጣዩ አሸናፊ አንተ ነህ
         </span>
-        <h1 className="mt-2 max-w-xl text-2xl font-extrabold leading-[1.15] tracking-tight text-[#064E3B] sm:text-4xl">
-          <span className="bg-[linear-gradient(transparent_62%,rgba(250,204,21,0.45)_62%)]">
-            {settings.hero_title}
-          </span>
+        <h1 className="mt-2 max-w-2xl text-2xl font-extrabold leading-[1.15] tracking-tight text-[#064E3B] sm:text-4xl">
+          <HeroTitle title={settings.hero_title} />
         </h1>
         <p className="mt-1.5 max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
           {settings.hero_subtitle}
@@ -559,9 +781,7 @@ function HomeHeroFallback() {
         ቀጣዩ አሸናፊ አንተ ነህ
       </span>
       <h1 className="mt-2 max-w-xl text-2xl font-extrabold leading-[1.15] tracking-tight text-[#064E3B] sm:text-4xl">
-        <span className="bg-[linear-gradient(transparent_62%,rgba(250,204,21,0.45)_62%)]">
-          {DEFAULT_SITE_SETTINGS.hero_title}
-        </span>
+        <HeroTitle title={DEFAULT_SITE_SETTINGS.hero_title} />
       </h1>
       <p className="mt-1.5 max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
         {DEFAULT_SITE_SETTINGS.hero_subtitle}
@@ -585,6 +805,8 @@ export default function Home() {
           <HomeLotteryList />
         </Suspense>
       </section>
+
+      <GuideStrip />
 
       <HomeTicketLookup />
     </main>

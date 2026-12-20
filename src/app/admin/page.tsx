@@ -41,7 +41,7 @@ type NewLotteryForm = {
   secondPrize: string;
   ticketPrice: string;
   totalTickets: string;
-  drawDate: string;
+  durationDays: string;
   drawTime: string;
   liveUrl: string;
   maxTicketsPerOrder: string;
@@ -136,7 +136,7 @@ const INITIAL_LOTTERY_FORM: NewLotteryForm = {
   secondPrize: "",
   ticketPrice: "",
   totalTickets: "",
-  drawDate: "",
+  durationDays: "",
   drawTime: "",
   liveUrl: "",
   maxTicketsPerOrder: "",
@@ -168,6 +168,26 @@ function normalizeLotteryStatus(status: string): LotteryStatus {
     default:
       return "open";
   }
+}
+
+function toDateInputValue(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function drawDateFromDurationDays(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return toDateInputValue(date);
+}
+
+function durationDaysFromDrawDate(drawDate: string) {
+  const target = new Date(`${drawDate}T00:00:00`).getTime();
+  if (Number.isNaN(target)) return "";
+  const days = Math.ceil((target - Date.now()) / 86_400_000);
+  return String(Math.max(days, 1));
 }
 
 function formatDate(value: string) {
@@ -698,19 +718,22 @@ export default function AdminPage() {
     const maxTicketsPerOrder = newLottery.maxTicketsPerOrder.trim()
       ? Number(newLottery.maxTicketsPerOrder)
       : null;
+    const durationDays = Number(newLottery.durationDays);
 
     if (
       !Number.isFinite(ticketPrice) ||
       ticketPrice <= 0 ||
       !Number.isInteger(totalTickets) ||
       totalTickets <= 0 ||
+      !Number.isInteger(durationDays) ||
+      durationDays <= 0 ||
       (secondPrize !== null &&
         (!Number.isFinite(secondPrize) || secondPrize < 0)) ||
       (maxTicketsPerOrder !== null &&
         (!Number.isInteger(maxTicketsPerOrder) || maxTicketsPerOrder <= 0))
     ) {
       showToast(
-        "Enter valid ticket, total, second-prize, and per-order limit amounts.",
+        "Enter valid ticket, total, duration-in-days, second-prize, and per-order limit amounts.",
         "error",
       );
       return;
@@ -728,7 +751,7 @@ export default function AdminPage() {
           secondPrize,
           ticketPrice,
           totalTickets,
-          drawDate: newLottery.drawDate,
+          drawDate: drawDateFromDurationDays(durationDays),
           drawTime: newLottery.drawTime,
           liveUrl: newLottery.liveUrl,
           maxTicketsPerOrder,
@@ -986,7 +1009,7 @@ export default function AdminPage() {
       ticketPrice: String(lottery.ticket_price),
       totalTickets: String(lottery.total_tickets),
       prefix: lottery.prefix ?? "",
-      drawDate: lottery.draw_date,
+      durationDays: durationDaysFromDrawDate(lottery.draw_date),
       drawTime: lottery.draw_time ?? "",
       liveUrl: lottery.live_url ?? "",
       maxTicketsPerOrder:
@@ -1015,11 +1038,13 @@ export default function AdminPage() {
     const maxTicketsPerOrder = editForm.maxTicketsPerOrder.trim()
       ? Number(editForm.maxTicketsPerOrder)
       : null;
+    const durationDays = Number(editForm.durationDays);
 
     if (
       !editForm.title.trim() ||
       !editForm.prizeTitle.trim() ||
-      !editForm.drawDate.trim() ||
+      !Number.isInteger(durationDays) ||
+      durationDays <= 0 ||
       !Number.isFinite(ticketPrice) ||
       ticketPrice <= 0 ||
       !Number.isInteger(totalTickets) ||
@@ -1054,7 +1079,7 @@ export default function AdminPage() {
           ticketPrice,
           totalTickets,
           prefix: editForm.prefix,
-          drawDate: editForm.drawDate,
+          drawDate: drawDateFromDurationDays(durationDays),
           drawTime: editForm.drawTime,
           liveUrl: editForm.liveUrl,
           maxTicketsPerOrder,
@@ -1990,20 +2015,33 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Draw date
+                    Duration in Days
                   </span>
                   <input
                     required
-                    type="date"
-                    value={newLottery.drawDate}
+                    min="1"
+                    step="1"
+                    type="number"
+                    placeholder="e.g. 5, 9, 10, 30"
+                    value={newLottery.durationDays}
                     onChange={(event) =>
                       setNewLottery((form) => ({
                         ...form,
-                        drawDate: event.target.value,
+                        durationDays: event.target.value,
                       }))
                     }
                     className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                   />
+                  {Number(newLottery.durationDays) > 0 && (
+                    <span className="mt-1 block text-[11px] text-gray-500">
+                      Draw date:{" "}
+                      {formatDate(
+                        drawDateFromDurationDays(
+                          Number(newLottery.durationDays),
+                        ),
+                      )}
+                    </span>
+                  )}
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
@@ -2372,17 +2410,28 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Draw date
+                  Duration in Days
                 </span>
                 <input
                   required
-                  type="date"
-                  value={editForm.drawDate}
+                  min="1"
+                  step="1"
+                  type="number"
+                  placeholder="e.g. 5, 9, 10, 30"
+                  value={editForm.durationDays}
                   onChange={(event) =>
-                    updateEditForm("drawDate", event.target.value)
+                    updateEditForm("durationDays", event.target.value)
                   }
                   className="h-10 w-full rounded-lg border border-gray-200 px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 />
+                {Number(editForm.durationDays) > 0 && (
+                  <span className="mt-1 block text-[11px] text-gray-500">
+                    Draw date:{" "}
+                    {formatDate(
+                      drawDateFromDurationDays(Number(editForm.durationDays)),
+                    )}
+                  </span>
+                )}
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">

@@ -37,17 +37,17 @@ function ContactBar({
   supportPhone: string;
 }) {
   return (
-    <div className="bg-[#064E3B] px-4 py-2.5 text-white">
-      <div className="mx-auto grid max-w-5xl grid-cols-2 items-stretch gap-2.5">
+    <div className="bg-[#064E3B] px-4 py-2 text-white">
+      <div className="mx-auto flex max-w-5xl items-center justify-center gap-2.5">
         <a
           href={telegramUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#D1FAE5] transition hover:border-[#FACC15]/50 hover:bg-white/15 hover:text-white"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm transition hover:bg-[#FACC15] hover:text-[#064E3B] sm:text-sm"
         >
           <svg
             aria-hidden="true"
-            className="size-4 shrink-0 text-[#FACC15]"
+            className="size-4 shrink-0"
             fill="currentColor"
             viewBox="0 0 24 24"
           >
@@ -57,29 +57,24 @@ function ContactBar({
         </a>
         <a
           href={`tel:${supportPhone}`}
-          className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-[#A7F3D0]/25 bg-[#084C3A] px-2.5 py-1.5 text-center transition-colors hover:border-[#FACC15]/50 hover:bg-[#0B6B46]"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm transition hover:bg-[#EAB308] sm:text-sm"
           aria-label={`Call Support at ${supportPhone}`}
         >
-          <span className="text-[10px] font-medium leading-none text-[#A7F3D0]">
-            ጥያቄ አለዎት? / Support
-          </span>
-          <span className="inline-flex items-center gap-1 text-xs font-semibold leading-none text-white">
-            <svg
-              aria-hidden="true"
-              className="size-3.5 shrink-0 text-[#FACC15]"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <path
-                d="M5 4h3l2 5-2 1.5a15 15 0 0 0 5.5 5.5L17 14l3 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.8"
-              />
-            </svg>
-            {supportPhone}
-          </span>
+          <svg
+            aria-hidden="true"
+            className="size-4 shrink-0"
+            fill="none"
+            viewBox="0 0 24 24"
+          >
+            <path
+              d="M5 4h3l2 5-2 1.5a15 15 0 0 0 5.5 5.5L17 14l3 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="1.8"
+            />
+          </svg>
+          {supportPhone}
         </a>
       </div>
     </div>
