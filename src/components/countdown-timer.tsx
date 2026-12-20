@@ -74,14 +74,14 @@ export default function CountdownTimer({
       {UNITS.map(([key, label]) => (
         <div
           key={key}
-          className={`flex flex-col items-center rounded-2xl px-1 py-2.5 sm:py-3 ${styles.box}`}
+          className={`flex flex-col items-center rounded-xl px-1 py-2 sm:py-2.5 ${styles.box}`}
         >
           <span
-            className={`text-2xl font-black tabular-nums sm:text-3xl ${styles.value}`}
+            className={`text-lg font-black tabular-nums sm:text-2xl ${styles.value}`}
           >
             {String(remaining[key]).padStart(2, "0")}
           </span>
-          <span className={`mt-0.5 text-[10px] font-bold sm:text-[11px] ${styles.label}`}>
+          <span className={`mt-0.5 text-[9px] font-bold sm:text-[10px] ${styles.label}`}>
             {label}
           </span>
         </div>

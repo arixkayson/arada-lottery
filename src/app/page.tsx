@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import CountdownTimer from "@/components/countdown-timer";
+import WinnerCarousel, {
+  type WinnerTickerItem,
+} from "@/components/winner-carousel";
 import HomeTicketLookup from "@/components/home-ticket-lookup";
 import {
   combineDrawDateTime,
@@ -139,7 +142,7 @@ async function loadLotteryWinners(): Promise<RecentWinner[]> {
     .not("drawn_at", "is", null)
     .not("winner_phone_masked", "is", null)
     .order("drawn_at", { ascending: false })
-    .limit(3);
+    .limit(5);
 
   if (error || !data) return [];
 
@@ -158,7 +161,7 @@ async function loadRecentWinners(): Promise<RecentWinner[]> {
     .from("recent_winners")
     .select("id, phone_masked, prize_amount, round_name, paid, won_at")
     .order("won_at", { ascending: false })
-    .limit(3);
+    .limit(5);
 
   // Until the recent_winners migration is applied, fall back to winners
   // recorded on completed lottery rounds.
@@ -222,32 +225,32 @@ function FeaturedLotteryCard({
   const urgent = isUrgent(lottery);
 
   return (
-    <article className="relative overflow-hidden rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/20 sm:p-7">
+    <article className="relative overflow-hidden rounded-3xl bg-[#064E3B] p-4 text-white shadow-lg shadow-[#064E3B]/20 sm:p-6">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-[#FACC15]/10 blur-2xl"
       />
       <div className="relative flex items-center justify-between gap-3">
-        <span className="inline-flex min-w-0 items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-extrabold text-white ring-1 ring-white/15">
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-extrabold text-white ring-1 ring-white/15 sm:text-sm">
           <span
             aria-hidden="true"
-            className="size-2.5 shrink-0 rounded-full bg-[#FACC15]"
+            className="size-2 shrink-0 rounded-full bg-[#FACC15]"
           />
           <span className="whitespace-nowrap">ትልቁ ዕጣ</span>
         </span>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           {urgent && (
-            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#DC2626] px-3 py-1.5 text-xs font-extrabold text-white shadow-sm">
+            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#DC2626] px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm sm:px-3 sm:text-xs">
               ⏳ ጊዜው እያለቀ ነው! ቶሎ ቁረጥ!
             </span>
           )}
-          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm">
+          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FACC15] px-3 py-1 text-[11px] font-extrabold text-[#064E3B] shadow-sm sm:px-3.5 sm:text-xs">
             ቲኬት {lottery.ticket_price.toLocaleString()} ብር
           </span>
         </div>
       </div>
 
-      <div className="relative mx-auto mt-6 max-w-md rounded-3xl border-2 border-[#FACC15]/60 bg-[#0B6B46]/40 px-4 py-6 text-center sm:mt-7 sm:px-6">
+      <div className="relative mx-auto mt-4 max-w-md rounded-2xl border-2 border-[#FACC15]/60 bg-[#0B6B46]/40 px-3 py-4 text-center sm:mt-5 sm:px-6 sm:py-5">
         <span
           aria-hidden="true"
           className="absolute top-3 left-4 text-lg text-[#FACC15]"
@@ -263,13 +266,13 @@ function FeaturedLotteryCard({
         <p className="text-xs font-bold tracking-wider text-[#FACC15] uppercase sm:text-sm">
           ዋናው ሽልማት
         </p>
-        <p className="mt-2 text-5xl font-black tracking-tight text-[#FACC15] sm:text-7xl">
+        <p className="mt-1.5 text-4xl font-black tracking-tight text-[#FACC15] sm:text-6xl">
           {formatPrizeDisplay(lottery.prize_title)}
         </p>
       </div>
 
-      <div className="relative mt-6">
-        <p className="mb-2.5 text-center text-sm font-bold text-[#D1FAE5]">
+      <div className="relative mt-4">
+        <p className="mb-2 text-center text-xs font-bold text-[#D1FAE5] sm:text-sm">
           ዕጣው እስኪወጣ
         </p>
         <CountdownTimer
@@ -279,7 +282,7 @@ function FeaturedLotteryCard({
         />
       </div>
 
-      <div className="relative mt-5">
+      <div className="relative mt-4">
         <div className="flex items-center justify-between gap-2 text-xs font-bold">
           <span className="text-[#D1FAE5]">
             {taken.toLocaleString()} ከ {total.toLocaleString()} ተይዘዋል
@@ -308,7 +311,7 @@ function FeaturedLotteryCard({
       <Link
         href={`/lotteries/${lottery.id}`}
         prefetch={true}
-        className="relative mt-5 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3.5 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
+        className="relative mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#FACC15] px-5 py-3 text-base font-extrabold text-[#064E3B] shadow-md transition hover:bg-[#EAB308] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FACC15]"
       >
         <span>ቁጥር ምረጥ</span>
         <span aria-hidden="true">→</span>
@@ -437,15 +440,24 @@ async function RecentWinnersList() {
   const winners = await loadRecentWinners();
   if (winners.length === 0) return null;
 
+  const items: WinnerTickerItem[] = winners.map((winner) => ({
+    key: winner.key,
+    phoneMasked: winner.phoneMasked,
+    prizeDisplay: winner.prizeDisplay,
+    roundName: winner.roundName,
+    paid: winner.paid,
+    when: relativeTimeAmharic(winner.wonAt),
+  }));
+
   return (
     <section
       aria-labelledby="recent-winners-heading"
-      className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6"
+      className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-5"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="mb-3 flex items-center justify-between gap-3 px-1">
         <h2
           id="recent-winners-heading"
-          className="text-lg font-extrabold tracking-tight text-[#064E3B] sm:text-xl"
+          className="text-base font-extrabold tracking-tight text-[#064E3B] sm:text-lg"
         >
           የቅርብ ጊዜ አሸናፊዎች
         </h2>
@@ -458,50 +470,7 @@ async function RecentWinnersList() {
         </Link>
       </div>
 
-      <ul className="mt-4 space-y-2.5">
-        {winners.map((winner) => {
-          const when = relativeTimeAmharic(winner.wonAt);
-          return (
-            <li
-              key={winner.key}
-              className="flex items-center gap-3 rounded-2xl bg-[#FFFBEB] px-4 py-3 ring-1 ring-[#FACC15]/40"
-            >
-              <span
-                aria-hidden="true"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#FACC15] text-base"
-              >
-                🏆
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-extrabold text-[#064E3B]">
-                  {winner.phoneMasked}
-                  {winner.roundName && (
-                    <span className="font-semibold text-[#6B7280]">
-                      {" "}
-                      · {winner.roundName}
-                    </span>
-                  )}
-                </p>
-                <p className="text-sm font-bold text-[#B45309]">
-                  አሸነፈ {winner.prizeDisplay}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-1">
-                {winner.paid && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#064E3B] px-2.5 py-0.5 text-[11px] font-extrabold whitespace-nowrap text-white">
-                    <span aria-hidden="true">✓</span> ተከፍሏል
-                  </span>
-                )}
-                {when && (
-                  <span className="text-xs font-semibold text-[#6B7280]">
-                    {when}
-                  </span>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      <WinnerCarousel winners={items} />
     </section>
   );
 }
@@ -702,7 +671,7 @@ async function HomeLotteryList() {
   return (
     <>
       {featuredLottery && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <FeaturedLotteryCard
             lottery={featuredLottery}
             taken={takenCounts[String(featuredLottery.id)] ?? 0}
