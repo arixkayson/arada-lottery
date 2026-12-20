@@ -120,17 +120,17 @@ export default function HomeTicketLookup() {
   return (
     <section
       aria-labelledby="check-ticket-heading"
-      className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-7"
+      className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-5"
     >
-      <div className="mb-5">
+      <div className="mb-3">
         <h2
           id="check-ticket-heading"
           className="text-lg font-extrabold text-[#111827] sm:text-xl"
         >
-          ቲኬትዎን ያረጋግጡ (Check Your Ticket)
+          ቲኬትዎን ያረጋግጡ
         </h2>
-        <p className="mt-1 text-sm text-[#6B7280]">
-          ስልክ ቁጥርዎን ወይም የትዕዛዝ መለያዎን (ARD-XXXXXX) በማስገባት የቲኬትዎን ሁኔታ ይመልከቱ።
+        <p className="mt-1 text-xs text-slate-500">
+          ስልክ ቁጥርዎን ያስገቡ።
         </p>
       </div>
 
@@ -146,7 +146,7 @@ export default function HomeTicketLookup() {
             setValue(event.target.value);
             setResult(null);
           }}
-          placeholder="ስልክ ቁጥር ወይም ARD-... (0911223344 / ARD-1A2B3C)"
+          placeholder=""
           autoComplete="off"
           className="min-h-12 w-full rounded-2xl border border-[#064E3B]/15 bg-[#F4F7F5] px-3.5 text-sm font-medium text-[#111827] uppercase outline-none transition placeholder:normal-case placeholder:text-[#6B7280]/70 focus:border-[#0B6B46] focus:bg-white focus:ring-2 focus:ring-[#0B6B46]/15"
         />
@@ -155,7 +155,7 @@ export default function HomeTicketLookup() {
           disabled={checking || !value.trim()}
           className="min-h-12 shrink-0 rounded-2xl bg-[#0B6B46] px-7 py-3 text-sm font-bold text-white transition hover:bg-[#064E3B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B6B46] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {checking ? "በመፈተሽ ላይ..." : "አረጋግጥ (Check)"}
+          {checking ? "በመፈተሽ ላይ..." : "አረጋግጥ"}
         </button>
       </form>
 

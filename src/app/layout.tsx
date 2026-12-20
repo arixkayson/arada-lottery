@@ -37,13 +37,13 @@ function ContactBar({
   supportPhone: string;
 }) {
   return (
-    <div className="bg-[#064E3B] px-4 py-2 text-white">
-      <div className="mx-auto flex max-w-5xl items-center justify-center gap-2.5">
+    <div className="bg-[#064E3B] px-2 py-2 text-white sm:px-4">
+      <div className="mx-auto flex max-w-5xl flex-nowrap items-center justify-center gap-1.5 sm:gap-2.5">
         <a
           href={telegramUrl}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm transition hover:bg-[#FACC15] hover:text-[#064E3B] sm:text-sm"
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-[#064E3B] shadow-sm transition hover:bg-[#FACC15] hover:text-[#064E3B] sm:px-3.5 sm:text-sm"
         >
           <svg
             aria-hidden="true"
@@ -57,12 +57,12 @@ function ContactBar({
         </a>
         <a
           href={`tel:${supportPhone}`}
-          className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm transition hover:bg-[#EAB308] sm:text-sm"
-          aria-label={`Call Support at ${supportPhone}`}
+          className="inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#FACC15] px-2.5 py-1 text-[#064E3B] shadow-sm transition hover:bg-[#EAB308] sm:px-3.5"
+          aria-label={`ጥያቄ አለዎት? Call Support at ${supportPhone}`}
         >
           <svg
             aria-hidden="true"
-            className="size-4 shrink-0"
+            className="size-3.5 shrink-0 sm:size-4"
             fill="none"
             viewBox="0 0 24 24"
           >
@@ -74,7 +74,14 @@ function ContactBar({
               strokeWidth="1.8"
             />
           </svg>
-          {supportPhone}
+          <span className="flex flex-col items-start leading-none">
+            <span className="text-[9px] leading-tight font-bold opacity-85 sm:text-[10px]">
+              ጥያቄ አለዎት? · እርዳታ
+            </span>
+            <span className="text-[11px] leading-tight font-bold sm:text-xs">
+              {supportPhone}
+            </span>
+          </span>
         </a>
       </div>
     </div>

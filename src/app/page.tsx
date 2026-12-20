@@ -267,14 +267,10 @@ function FeaturedLotteryCard({
         aria-hidden="true"
         className="pointer-events-none absolute -top-16 -right-16 size-44 rounded-full bg-[#B5E6FF]/60 blur-2xl"
       />
-      <div className="relative flex items-center justify-between gap-3">
-        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[#B5E6FF]/80 px-3 py-1 text-xs font-extrabold text-[#0C4A6E] ring-1 ring-sky-200 sm:text-sm">
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 rounded-full bg-[#EA580C]"
-          />
-          <span className="whitespace-nowrap">ትልቁ ዕጣ</span>
-        </span>
+      <div className="relative flex items-center justify-between gap-2">
+        <h2 className="min-w-0 truncate text-base font-extrabold tracking-wide text-[#0C4A6E] sm:text-xl">
+          {lottery.title}
+        </h2>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           {urgent && (
             <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[10px] font-extrabold text-[#DC2626] ring-1 ring-[#DC2626]/20 sm:px-3 sm:text-xs">
@@ -286,10 +282,6 @@ function FeaturedLotteryCard({
           </span>
         </div>
       </div>
-
-      <h2 className="relative mt-3 truncate text-center text-lg font-extrabold tracking-wide text-[#0C4A6E] sm:text-xl">
-        {lottery.title}
-      </h2>
 
       <div className="relative mx-auto mt-4 max-w-md">
         <span className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-amber-500 px-4 py-1 text-[11px] font-extrabold whitespace-nowrap text-[#0C4A6E] shadow-sm sm:text-xs">
@@ -486,17 +478,17 @@ async function RecentWinnersList() {
       aria-labelledby="recent-winners-heading"
       className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-5"
     >
-      <div className="mb-3 flex items-center justify-between gap-3 px-1">
+      <div className="mb-2 flex items-center justify-between gap-3 px-1">
         <h2
           id="recent-winners-heading"
-          className="text-base font-extrabold tracking-tight text-[#064E3B] sm:text-lg"
+          className="text-xs font-semibold tracking-tight text-[#064E3B] sm:text-[13px]"
         >
           የቅርብ ጊዜ አሸናፊዎች
         </h2>
         <Link
           href="/winners"
           prefetch={false}
-          className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#0B6B46] transition hover:text-[#064E3B] hover:underline"
+          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#0B6B46] transition hover:text-[#064E3B] hover:underline sm:text-xs"
         >
           ሁሉንም እይ <span aria-hidden="true">→</span>
         </Link>
@@ -837,11 +829,7 @@ async function HomeHero() {
         </div>
       )}
       <div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#064E3B] px-3 py-1 text-[11px] font-extrabold text-[#FACC15] shadow-sm sm:text-xs">
-          <span aria-hidden="true">🏆</span>
-          ቀጣዩ አሸናፊ አንተ ነህ
-        </span>
-        <h1 className="mt-3 mb-2 max-w-2xl text-2xl font-extrabold leading-snug tracking-tight text-[#064E3B] sm:text-4xl">
+        <h1 className="mb-2 max-w-2xl text-2xl font-extrabold leading-snug tracking-tight text-[#064E3B] sm:text-4xl">
           <HeroTitle title={settings.hero_title} />
         </h1>
         <p className="max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
@@ -855,11 +843,7 @@ async function HomeHero() {
 function HomeHeroFallback() {
   return (
     <div>
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#064E3B] px-3 py-1 text-[11px] font-extrabold text-[#FACC15] shadow-sm sm:text-xs">
-        <span aria-hidden="true">🏆</span>
-        ቀጣዩ አሸናፊ አንተ ነህ
-      </span>
-      <h1 className="mt-3 mb-2 max-w-xl text-2xl font-extrabold leading-snug tracking-tight text-[#064E3B] sm:text-4xl">
+      <h1 className="mb-2 max-w-xl text-2xl font-extrabold leading-snug tracking-tight text-[#064E3B] sm:text-4xl">
         <HeroTitle title={DEFAULT_SITE_SETTINGS.hero_title} />
       </h1>
       <p className="max-w-lg text-sm leading-relaxed font-medium text-[#6B7280] sm:text-base">
