@@ -37,14 +37,31 @@ export async function GET(request: Request) {
       if ((data ?? []).length < PAGE_SIZE) break;
     }
 
+    const lotterySelect =
+      "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, max_tickets_per_order, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, draw_method, prize_delivered, prize_delivered_at, is_featured, is_archived, is_urgent, urgency_mode, created_at";
+    const lotterySelectLegacy = lotterySelect.replace(
+      ", urgency_mode",
+      "",
+    );
+    let lotteryColumns = lotterySelect;
+
     for (let offset = 0; ; offset += PAGE_SIZE) {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("lotteries")
-        .select(
-          "id, title, prize_title, second_prize, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, max_tickets_per_order, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, draw_method, prize_delivered, prize_delivered_at, is_featured, is_archived, is_urgent, created_at",
-        )
+        .select(lotteryColumns)
         .order("created_at", { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1);
+      // Graceful fallback before the urgency_mode migration is applied.
+      if (error && lotteryColumns === lotterySelect) {
+        lotteryColumns = lotterySelectLegacy;
+        const retry = await supabase
+          .from("lotteries")
+          .select(lotteryColumns)
+          .order("created_at", { ascending: false })
+          .range(offset, offset + PAGE_SIZE - 1);
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(`Could not load lotteries: ${error.message}`);
       lotteries.push(...(data ?? []));
       if ((data ?? []).length < PAGE_SIZE) break;

@@ -33,6 +33,7 @@ type HomeLottery = Pick<
   | "drawn_at"
   | "is_featured"
   | "is_urgent"
+  | "urgency_mode"
   | "is_archived"
   | "created_at"
 >;
@@ -73,13 +74,26 @@ function formatSupabaseError(
   return `Could not load ${resource}: ${error.message}`;
 }
 
+const LOTTERY_SELECT =
+  "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_urgent, urgency_mode, is_archived, created_at";
+const LOTTERY_SELECT_LEGACY =
+  "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_urgent, is_archived, created_at";
+
 async function loadHomeLotteries(): Promise<HomeLotteriesData> {
-  const { data: lotteryData, error: lotteryError } = await supabase
+  let { data: lotteryData, error: lotteryError } = await supabase
     .from("lotteries")
-    .select(
-      "id, title, prize_title, ticket_price, total_tickets, prefix, status, draw_date, draw_time, winning_ticket, live_url, winner_ticket_number, winner_order_ref, winner_phone_masked, winner_video_url, drawn_at, is_featured, is_urgent, is_archived, created_at",
-    )
+    .select(LOTTERY_SELECT)
     .order("created_at", { ascending: false });
+
+  // Graceful fallback before the urgency_mode migration is applied.
+  if (lotteryError) {
+    const retry = await supabase
+      .from("lotteries")
+      .select(LOTTERY_SELECT_LEGACY)
+      .order("created_at", { ascending: false });
+    lotteryData = retry.data as unknown as typeof lotteryData;
+    lotteryError = retry.error;
+  }
 
   if (lotteryError) {
     return {
@@ -105,12 +119,19 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   const counts: Record<string, number> = {};
   const countResults = await Promise.all(
     activeLotteries.map(async (lottery) => {
-      const { count, error } = await supabase
+      // Count only confirmed/active tickets and dedupe by ticket number so
+      // rejected holds, stale pending rows, or duplicates never inflate the
+      // sold count beyond the real unique tickets.
+      const { data: ticketRows, error } = await supabase
         .from("tickets")
-        .select("id", { count: "exact", head: true })
+        .select("ticket_number")
         .eq("lottery_id", lottery.id)
-        .in("status", ["pending", "active"]);
-      return { lotteryId: lottery.id, count, error };
+        .in("status", ["active", "approved", "confirmed"]);
+      if (error) return { lotteryId: lottery.id, count: null, error };
+      const unique = new Set(
+        (ticketRows ?? []).map((row) => row.ticket_number),
+      );
+      return { lotteryId: lottery.id, count: unique.size, error: null };
     }),
   );
 
@@ -190,8 +211,17 @@ function remainingMs(lottery: HomeLottery) {
   return Number.isFinite(target) ? target - Date.now() : NaN;
 }
 
+function urgencyMode(lottery: HomeLottery): "auto" | "urgent" | "normal" {
+  const mode = lottery.urgency_mode;
+  if (mode === "urgent" || mode === "normal" || mode === "auto") return mode;
+  // Legacy fallback before the urgency_mode migration is applied.
+  return lottery.is_urgent ? "urgent" : "auto";
+}
+
 function isUrgent(lottery: HomeLottery) {
-  if (lottery.is_urgent) return true;
+  const mode = urgencyMode(lottery);
+  if (mode === "urgent") return true;
+  if (mode === "normal") return false;
   const remaining = remainingMs(lottery);
   return Number.isFinite(remaining) && remaining > 0 && remaining < DAY_MS;
 }
@@ -257,7 +287,11 @@ function FeaturedLotteryCard({
         </div>
       </div>
 
-      <div className="relative mx-auto mt-5 max-w-md">
+      <h2 className="relative mt-3 truncate text-center text-lg font-extrabold tracking-wide text-[#0C4A6E] sm:text-xl">
+        {lottery.title}
+      </h2>
+
+      <div className="relative mx-auto mt-4 max-w-md">
         <span className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-amber-500 px-4 py-1 text-[11px] font-extrabold whitespace-nowrap text-[#0C4A6E] shadow-sm sm:text-xs">
           ዋናው ሽልማት
         </span>

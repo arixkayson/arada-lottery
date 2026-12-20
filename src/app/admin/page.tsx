@@ -35,7 +35,13 @@ const QUICK_REJECT_REASONS = [
   "የደረሰኝ ቁጥር ተሳስቷል",
   "ያልተሟላ ክፍያ",
 ];
-type LotteryDraft = { status: LotteryStatus; winningTicket: string };
+type UrgencyMode = "auto" | "urgent" | "normal";
+const URGENCY_MODE_OPTIONS: { value: UrgencyMode; label: string }[] = [
+  { value: "auto", label: "Auto (በራሱ - 1 ቀን ወይም ያነሰ)" },
+  { value: "urgent", label: "Force Urgent (ሁልጊዜ በቀይ አሳይ)" },
+  { value: "normal", label: "Normal (መደበኛ)" },
+];
+const DAY_MS = 86_400_000;
 type NewLotteryForm = {
   title: string;
   prizeTitle: string;
@@ -47,7 +53,8 @@ type NewLotteryForm = {
   liveUrl: string;
   maxTicketsPerOrder: string;
   status: LotteryStatus;
-  isUrgent: boolean;
+  urgencyMode: UrgencyMode;
+  isFeatured: boolean;
 };
 type EditLotteryForm = NewLotteryForm & {
   prefix: string;
@@ -122,6 +129,7 @@ type AdminLottery = Pick<
   | "is_featured"
   | "is_archived"
   | "is_urgent"
+  | "urgency_mode"
   | "created_at"
 > & {
   active_tickets: number;
@@ -159,7 +167,8 @@ const INITIAL_LOTTERY_FORM: NewLotteryForm = {
   liveUrl: "",
   maxTicketsPerOrder: "",
   status: "open",
-  isUrgent: false,
+  urgencyMode: "auto",
+  isFeatured: false,
 };
 
 function getErrorMessage(error: unknown) {
@@ -207,6 +216,22 @@ function durationDaysFromDrawDate(drawDate: string) {
   if (Number.isNaN(target)) return "";
   const days = Math.ceil((target - Date.now()) / 86_400_000);
   return String(Math.max(days, 1));
+}
+
+function urgencyModeOf(lottery: AdminLottery): UrgencyMode {
+  const mode = lottery.urgency_mode;
+  if (mode === "urgent" || mode === "normal" || mode === "auto") return mode;
+  return lottery.is_urgent ? "urgent" : "auto";
+}
+
+function isLotteryUrgentNow(lottery: AdminLottery) {
+  const mode = urgencyModeOf(lottery);
+  if (mode === "urgent") return true;
+  if (mode === "normal") return false;
+  const target = new Date(`${lottery.draw_date}T00:00:00`).getTime();
+  if (Number.isNaN(target)) return false;
+  const remaining = target - Date.now();
+  return remaining > 0 && remaining < DAY_MS;
 }
 
 function toDateTimeLocalValue(value: string | Date) {
@@ -331,9 +356,6 @@ export default function AdminPage() {
   const [loadError, setLoadError] = useState("");
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [busyLotteryId, setBusyLotteryId] = useState<string | null>(null);
-  const [lotteryDrafts, setLotteryDrafts] = useState<
-    Record<string, LotteryDraft>
-  >({});
   const [newLottery, setNewLottery] =
     useState<NewLotteryForm>(INITIAL_LOTTERY_FORM);
   const [creatingLottery, setCreatingLottery] = useState(false);
@@ -666,7 +688,6 @@ export default function AdminPage() {
       setOrders([]);
       setTickets([]);
       setLotteries([]);
-      setLotteryDrafts({});
       setLoginError("");
     } catch (error) {
       showToast(getErrorMessage(error), "error");
@@ -719,73 +740,6 @@ export default function AdminPage() {
     }
   }
 
-  function draftFor(lottery: AdminLottery): LotteryDraft {
-    const id = String(lottery.id);
-    return (
-      lotteryDrafts[id] ?? {
-        status: normalizeLotteryStatus(lottery.status),
-        winningTicket: lottery.winning_ticket ?? "",
-      }
-    );
-  }
-
-  function updateLotteryDraft<Field extends keyof LotteryDraft>(
-    lottery: AdminLottery,
-    field: Field,
-    value: LotteryDraft[Field],
-  ) {
-    const id = String(lottery.id);
-    const current = draftFor(lottery);
-    setLotteryDrafts((drafts) => ({
-      ...drafts,
-      [id]: { ...current, [field]: value },
-    }));
-  }
-
-  async function saveLottery(lottery: AdminLottery) {
-    const draft = draftFor(lottery);
-    // Completing a lottery goes through the locked draw flow (random or
-    // manual) instead of writing the winner directly.
-    if (draft.status === "completed") {
-      openDrawModal(lottery);
-      return;
-    }
-
-    const id = String(lottery.id);
-    setBusyLotteryId(id);
-    try {
-      const response = await fetch("/api/admin/lotteries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "update",
-          lotteryId: lottery.id,
-          status: draft.status,
-          winningTicket: draft.winningTicket,
-        }),
-      });
-      const result = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        throw new Error(result.error ?? "Could not update lottery.");
-      }
-
-      showToast(`${lottery.title} updated.`, "success");
-      setLotteryDrafts((drafts) => {
-        const next = { ...drafts };
-        delete next[id];
-        return next;
-      });
-      await refreshDashboard(false);
-    } catch (error) {
-      showToast(
-        `Could not update ${lottery.title}: ${getErrorMessage(error)}`,
-        "error",
-      );
-    } finally {
-      setBusyLotteryId(null);
-    }
-  }
-
   async function createLottery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const ticketPrice = Number(newLottery.ticketPrice);
@@ -834,7 +788,8 @@ export default function AdminPage() {
           liveUrl: newLottery.liveUrl,
           maxTicketsPerOrder,
           status: newLottery.status,
-          isUrgent: newLottery.isUrgent,
+          urgencyMode: newLottery.urgencyMode,
+          isFeatured: newLottery.isFeatured,
         }),
       });
       const result = (await response.json()) as { error?: string };
@@ -919,7 +874,8 @@ export default function AdminPage() {
     }
   }
 
-  async function toggleArchive(lottery: AdminLottery) {
+  async function setLotteryUrgency(lottery: AdminLottery, mode: UrgencyMode) {
+    if (urgencyModeOf(lottery) === mode) return;
     const id = String(lottery.id);
     setBusyLotteryId(id);
     try {
@@ -927,20 +883,21 @@ export default function AdminPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "archive",
+          action: "update",
           lotteryId: lottery.id,
-          isArchived: !lottery.is_archived,
+          urgencyMode: mode,
         }),
       });
       const result = (await response.json()) as { error?: string };
       if (!response.ok) {
-        throw new Error(result.error ?? "Could not update the archive state.");
+        throw new Error(result.error ?? "Could not update urgency mode.");
       }
-
       showToast(
-        lottery.is_archived
-          ? `${lottery.title} restored.`
-          : `${lottery.title} archived and hidden from the homepage.`,
+        mode === "urgent"
+          ? `${lottery.title} will show the red urgent card.`
+          : mode === "normal"
+            ? `${lottery.title} urgency cleared.`
+            : `${lottery.title} set to auto urgency.`,
         "success",
       );
       await refreshDashboard(false);
@@ -1097,7 +1054,8 @@ export default function AdminPage() {
           : String(lottery.max_tickets_per_order),
       status: normalizeLotteryStatus(lottery.status),
       winningTicket: lottery.winning_ticket ?? "",
-      isUrgent: lottery.is_urgent === true,
+      urgencyMode: urgencyModeOf(lottery),
+      isFeatured: lottery.is_featured,
     });
   }
 
@@ -1165,7 +1123,8 @@ export default function AdminPage() {
           maxTicketsPerOrder,
           status: editForm.status,
           winningTicket: editForm.winningTicket,
-          isUrgent: editForm.isUrgent,
+          urgencyMode: editForm.urgencyMode,
+          isFeatured: editForm.isFeatured,
         }),
       });
       const result = (await response.json()) as { error?: string };
@@ -1469,7 +1428,7 @@ export default function AdminPage() {
 
   return (
     <>
-      <main className="mx-auto w-full max-w-3xl flex-1 px-3 py-4 sm:px-5 sm:py-5">
+      <main className="mx-auto w-full max-w-2xl flex-1 bg-slate-50 px-3 py-4 sm:px-4 sm:py-5">
         <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#064E3B] px-4 py-4 text-white shadow-sm sm:px-5">
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1900,11 +1859,83 @@ export default function AdminPage() {
             )}
           </section>
         ) : activeTab === "lotteries" ? (
-          <div role="tabpanel" className="space-y-5">
-            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
-              <h2 className="text-lg font-semibold text-gray-900">
-                ዕጣዎች / All Lotteries
-              </h2>
+          <div role="tabpanel" className="space-y-4">
+            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-gray-900">
+                  ዕጣዎች / Lotteries
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    document
+                      .getElementById("create-lottery")
+                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                  className="min-h-9 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                >
+                  + አዲስ ዕጣ
+                </button>
+              </div>
+
+              {!loading && lotteries.length > 0 && (
+                <div className="mt-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+                  <p className="mb-2 text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                    Urgent Card Selector · አስቸኳይ ቀይ ካርድ ምርጫ
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {lotteries.map((lottery) => {
+                      const mode = urgencyModeOf(lottery);
+                      const featured = lottery.is_featured;
+                      const urgent = isLotteryUrgentNow(lottery);
+                      const busy = busyLotteryId === String(lottery.id);
+                      return (
+                        <span
+                          key={`sel-${String(lottery.id)}`}
+                          className="inline-flex max-w-full items-center gap-1 rounded-full bg-white py-1 pr-1 pl-2.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200"
+                        >
+                          <span className="max-w-24 truncate">
+                            {lottery.title}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void toggleFeatured(lottery)}
+                            title="Featured / ዋናው ካርድ"
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold transition disabled:opacity-50 ${
+                              featured
+                                ? "bg-amber-400 text-amber-950"
+                                : "bg-slate-100 text-slate-500 hover:bg-amber-100 hover:text-amber-800"
+                            }`}
+                          >
+                            ★
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void setLotteryUrgency(
+                                lottery,
+                                urgent || mode === "urgent"
+                                  ? "normal"
+                                  : "urgent",
+                              )
+                            }
+                            title="Urgent / Red card"
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold transition disabled:opacity-50 ${
+                              urgent
+                                ? "bg-red-500 text-white"
+                                : "bg-slate-100 text-slate-500 hover:bg-red-100 hover:text-red-700"
+                            }`}
+                          >
+                            🚨
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {loading ? (
                 <p className="mt-4 rounded-xl bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
                   Loading lotteries...
@@ -1916,8 +1947,8 @@ export default function AdminPage() {
               ) : (
                 <div className="mt-4 space-y-3">
                   {lotteries.map((lottery) => {
-                    const draft = draftFor(lottery);
                     const busy = busyLotteryId === String(lottery.id);
+                    const urgentNow = isLotteryUrgentNow(lottery);
                     return (
                       <article
                         key={String(lottery.id)}
@@ -1947,16 +1978,6 @@ export default function AdminPage() {
                                 ? "★ ትልቁ ዕጣ (Featured)"
                                 : "☆ ትልቁ ዕጣ አድርግ"}
                             </button>
-                            {!isLotteryDrawn(lottery) && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => openDrawModal(lottery)}
-                                className="min-h-8 rounded-full bg-amber-400 px-3 text-xs font-extrabold text-amber-950 ring-1 ring-amber-500 transition hover:bg-amber-300 disabled:opacity-60"
-                              >
-                                🎲 Draw Lottery
-                              </button>
-                            )}
                             <button
                               type="button"
                               disabled={busy}
@@ -1968,23 +1989,25 @@ export default function AdminPage() {
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => void toggleArchive(lottery)}
+                              onClick={() =>
+                                void setLotteryUrgency(
+                                  lottery,
+                                  urgencyModeOf(lottery) === "urgent"
+                                    ? "auto"
+                                    : "urgent",
+                                )
+                              }
                               className={`min-h-8 rounded-full px-3 text-xs font-semibold transition disabled:opacity-60 ${
-                                lottery.is_archived
-                                  ? "bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-50"
-                                  : "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-gray-200"
+                                urgentNow
+                                  ? "bg-red-100 text-red-700 ring-1 ring-red-300 hover:bg-red-200"
+                                  : "bg-gray-100 text-gray-600 ring-1 ring-gray-200 hover:bg-red-50 hover:text-red-700"
                               }`}
                             >
-                              {lottery.is_archived ? "Unarchive" : "Archive"}
+                              {urgentNow ? "🚨 ቀይ ካርድ" : "🚨 Urgent"}
                             </button>
-                            {lottery.is_archived && (
-                              <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 ring-1 ring-slate-200">
-                                Archived
-                              </span>
-                            )}
-                            {lottery.is_urgent && (
+                            {urgentNow && (
                               <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700 ring-1 ring-red-300">
-                                🚨 Urgent
+                                ዛሬ ይወጣል
                               </span>
                             )}
                             <span
@@ -2114,62 +2137,7 @@ export default function AdminPage() {
                             )}
                           </div>
                         ) : (
-                        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1.5fr_auto] sm:items-end">
-                          <label className="block">
-                            <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                              Status
-                            </span>
-                            <select
-                              value={draft.status}
-                              onChange={(event) => {
-                                const status = event.target.value as LotteryStatus;
-                                if (
-                                  LOTTERY_STATUS_OPTIONS.some(
-                                    (option) => option.value === status,
-                                  )
-                                ) {
-                                  updateLotteryDraft(lottery, "status", status);
-                                }
-                              }}
-                              className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                            >
-                              {LOTTERY_STATUS_OPTIONS.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                  {option.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="block">
-                            <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                              Winning ticket
-                            </span>
-                            <input
-                              type="text"
-                              value={draft.winningTicket}
-                              onChange={(event) =>
-                                updateLotteryDraft(
-                                  lottery,
-                                  "winningTicket",
-                                  event.target.value,
-                                )
-                              }
-                              placeholder="e.g. 34"
-                              className="h-10 w-full rounded-lg border border-gray-200 px-3 font-mono text-sm text-gray-800 outline-none placeholder:font-sans placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void saveLottery(lottery)}
-                            className="min-h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                          >
-                            {busy
-                              ? "Saving..."
-                              : draft.status === "completed"
-                                ? "Draw Lottery"
-                                : "Save"}
-                          </button>
+                        <div className="mt-4 flex flex-wrap gap-2">
                           <button
                             type="button"
                             disabled={busy || lottery.pending_tickets > 0}
@@ -2221,13 +2189,16 @@ export default function AdminPage() {
               )}
             </section>
 
-            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-5">
-              <h2 className="text-lg font-semibold text-gray-900">
+            <section
+              id="create-lottery"
+              className="scroll-mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200 sm:p-4"
+            >
+              <h2 className="text-base font-semibold text-gray-900">
                 አዲስ ዕጣ ፍጠር / Create New Lottery
               </h2>
               <form
                 onSubmit={createLottery}
-                className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                className="mt-4 grid gap-3 sm:grid-cols-2"
               >
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
@@ -2441,23 +2412,44 @@ export default function AdminPage() {
                     ))}
                   </select>
                 </label>
-                <label className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50/60 px-3 py-2.5 sm:col-span-2 lg:col-span-3">
-                  <input
-                    type="checkbox"
-                    checked={newLottery.isUrgent}
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                    Urgency Mode / አስቸኳይ ሁነታ
+                  </span>
+                  <select
+                    value={newLottery.urgencyMode}
                     onChange={(event) =>
                       setNewLottery((form) => ({
                         ...form,
-                        isUrgent: event.target.checked,
+                        urgencyMode: event.target.value as UrgencyMode,
                       }))
                     }
-                    className="h-4 w-4 accent-red-600"
-                  />
-                  <span className="text-xs font-semibold text-red-800">
-                    Urgent / በቀይ አሳይ (ጊዜው እያለቀ ነው)
-                  </span>
+                    className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  >
+                    {URGENCY_MODE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <div className="flex items-end sm:col-span-2 lg:col-span-3">
+                <div className="flex flex-col justify-end gap-2 sm:col-span-2">
+                  <label className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={newLottery.isFeatured}
+                      onChange={(event) =>
+                        setNewLottery((form) => ({
+                          ...form,
+                          isFeatured: event.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 accent-amber-500"
+                    />
+                    <span className="text-xs font-semibold text-amber-800">
+                      Featured / ትልቁ ዕጣ (ዋናው ካርድ · አንድ ብቻ)
+                    </span>
+                  </label>
                   <button
                     type="submit"
                     disabled={creatingLottery}
@@ -2903,7 +2895,7 @@ export default function AdminPage() {
                     type="button"
                     onClick={() => {
                       updateEditForm("durationDays", "1");
-                      updateEditForm("isUrgent", true);
+                      updateEditForm("urgencyMode", "urgent");
                     }}
                     className="rounded-full border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 transition hover:bg-red-100"
                   >
@@ -2985,17 +2977,38 @@ export default function AdminPage() {
                   className="h-10 w-full rounded-lg border border-gray-200 px-3 font-mono text-sm text-gray-800 outline-none placeholder:font-sans placeholder:text-gray-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
                 />
               </label>
-              <label className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50/60 px-3 py-2.5 sm:col-span-2">
+              <label className="block sm:col-span-2">
+                <span className="mb-1.5 block text-xs font-medium text-gray-600">
+                  Urgency Mode / አስቸኳይ ሁነታ (red card)
+                </span>
+                <select
+                  value={editForm.urgencyMode}
+                  onChange={(event) =>
+                    updateEditForm(
+                      "urgencyMode",
+                      event.target.value as UrgencyMode,
+                    )
+                  }
+                  className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                >
+                  {URGENCY_MODE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2.5 sm:col-span-2">
                 <input
                   type="checkbox"
-                  checked={editForm.isUrgent}
+                  checked={editForm.isFeatured}
                   onChange={(event) =>
-                    updateEditForm("isUrgent", event.target.checked)
+                    updateEditForm("isFeatured", event.target.checked)
                   }
-                  className="h-4 w-4 accent-red-600"
+                  className="h-4 w-4 accent-amber-500"
                 />
-                <span className="text-xs font-semibold text-red-800">
-                  Urgent / በቀይ አሳይ (ጊዜው እያለቀ ነው) — auto when ≤ 1 day left
+                <span className="text-xs font-semibold text-amber-800">
+                  Featured / ትልቁ ዕጣ (ዋናው ካርድ)
                 </span>
               </label>
             </div>

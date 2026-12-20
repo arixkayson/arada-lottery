@@ -24,6 +24,7 @@ export type LotteryRow = {
   prize_delivered_at: string | null;
   is_featured: boolean;
   is_urgent: boolean;
+  urgency_mode?: string | null;
   is_archived: boolean;
   created_at: string;
 };

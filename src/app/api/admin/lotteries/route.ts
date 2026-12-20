@@ -27,8 +27,24 @@ type LotteryActionBody = {
   winnerVideoUrl?: unknown;
   featured?: unknown;
   isUrgent?: unknown;
+  urgencyMode?: unknown;
+  isFeatured?: unknown;
   isArchived?: unknown;
 };
+
+const URGENCY_MODES = ["auto", "urgent", "normal"] as const;
+type UrgencyMode = (typeof URGENCY_MODES)[number];
+
+function isUrgencyMode(value: unknown): value is UrgencyMode {
+  return (
+    typeof value === "string" &&
+    (URGENCY_MODES as readonly string[]).includes(value)
+  );
+}
+
+function urgencyModeToFlags(mode: UrgencyMode) {
+  return { urgency_mode: mode, is_urgent: mode === "urgent" };
+}
 
 const LOTTERY_STATUSES = [
   "draft",
@@ -170,7 +186,8 @@ export async function POST(request: Request) {
         !isValidMaxTickets(body.maxTicketsPerOrder) ||
         !isValidLiveUrl(body.liveUrl) ||
         !isValidDrawTime(body.drawTime) ||
-        (body.status !== undefined && !isLotteryStatus(body.status))
+        (body.status !== undefined && !isLotteryStatus(body.status)) ||
+        (body.urgencyMode !== undefined && !isUrgencyMode(body.urgencyMode))
       ) {
         return jsonNoStore({ error: "Enter valid lottery details." }, 400);
       }
@@ -178,6 +195,15 @@ export async function POST(request: Request) {
       const drawDate = new Date(body.drawDate);
       if (Number.isNaN(drawDate.getTime())) {
         return jsonNoStore({ error: "Enter a valid draw date." }, 400);
+      }
+
+      if (body.isFeatured === true) {
+        // Only one round can be featured at a time.
+        const { error: clearError } = await supabase
+          .from("lotteries")
+          .update({ is_featured: false })
+          .eq("is_featured", true);
+        if (clearError) return jsonNoStore({ error: clearError.message }, 500);
       }
 
       const { error } = await supabase.from("lotteries").insert({
@@ -193,8 +219,10 @@ export async function POST(request: Request) {
         max_tickets_per_order: normalizeMaxTickets(body.maxTicketsPerOrder),
         status: isLotteryStatus(body.status) ? body.status : "open",
         winning_ticket: null,
-        is_featured: false,
-        is_urgent: body.isUrgent === true,
+        is_featured: body.isFeatured === true,
+        ...urgencyModeToFlags(
+          isUrgencyMode(body.urgencyMode) ? body.urgencyMode : "auto",
+        ),
         is_archived: false,
       });
       if (error) return jsonNoStore({ error: error.message }, 500);
@@ -460,11 +488,35 @@ export async function POST(request: Request) {
       updates.winner_video_url = normalizeLiveUrl(body.winnerVideoUrl);
     }
 
-    if (body.isUrgent !== undefined) {
-      if (typeof body.isUrgent !== "boolean") {
+    if (body.urgencyMode !== undefined || body.isUrgent !== undefined) {
+      const mode: UrgencyMode = isUrgencyMode(body.urgencyMode)
+        ? body.urgencyMode
+        : body.isUrgent === true
+          ? "urgent"
+          : body.isUrgent === false
+            ? "auto"
+            : "auto";
+      if (body.urgencyMode !== undefined && !isUrgencyMode(body.urgencyMode)) {
+        return jsonNoStore({ error: "Invalid urgency mode." }, 400);
+      }
+      if (body.isUrgent !== undefined && typeof body.isUrgent !== "boolean") {
         return jsonNoStore({ error: "Invalid urgent flag." }, 400);
       }
-      updates.is_urgent = body.isUrgent;
+      Object.assign(updates, urgencyModeToFlags(mode));
+    }
+
+    if (body.isFeatured !== undefined) {
+      if (typeof body.isFeatured !== "boolean") {
+        return jsonNoStore({ error: "Invalid feature flag." }, 400);
+      }
+      if (body.isFeatured) {
+        const { error: clearError } = await supabase
+          .from("lotteries")
+          .update({ is_featured: false })
+          .neq("id", body.lotteryId);
+        if (clearError) return jsonNoStore({ error: clearError.message }, 500);
+      }
+      updates.is_featured = body.isFeatured;
     }
 
     if (Object.keys(updates).length === 0) {
