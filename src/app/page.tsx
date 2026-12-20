@@ -41,6 +41,7 @@ type HomeLotteriesData = {
 };
 
 type RecentWinner = {
+  key: string;
   phoneMasked: string;
   prizeDisplay: string;
   drawnAt: string;
@@ -128,24 +129,24 @@ async function loadHomeLotteries(): Promise<HomeLotteriesData> {
   };
 }
 
-async function loadRecentWinner(): Promise<RecentWinner | null> {
+async function loadRecentWinners(): Promise<RecentWinner[]> {
   const { data, error } = await supabase
     .from("lotteries")
-    .select("prize_title, winner_phone_masked, drawn_at")
+    .select("id, prize_title, winner_phone_masked, drawn_at")
     .eq("status", "completed")
     .not("drawn_at", "is", null)
     .not("winner_phone_masked", "is", null)
     .order("drawn_at", { ascending: false })
-    .limit(1);
+    .limit(3);
 
-  if (error || !data || data.length === 0) return null;
+  if (error || !data) return [];
 
-  const row = data[0];
-  return {
+  return data.map((row) => ({
+    key: String(row.id),
     phoneMasked: row.winner_phone_masked ?? "",
     prizeDisplay: formatPrizeDisplay(row.prize_title),
     drawnAt: row.drawn_at ?? "",
-  };
+  }));
 }
 
 function drawTimestamp(lottery: HomeLottery) {
@@ -174,11 +175,11 @@ function relativeTimeAmharic(iso: string) {
   if (Number.isNaN(time)) return "";
   const diff = Date.now() - time;
   if (diff < 0) return "አሁን";
-  const minutes = Math.floor(diff / 60_000);
-  if (minutes < 60) return `${Math.max(minutes, 1)} ደቂቃ በፊት`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ሰዓት በፊት`;
+  const hours = Math.floor(diff / 3_600_000);
+  if (hours < 1) return "አሁን";
+  if (hours < 24) return "ትናንት";
   const days = Math.floor(hours / 24);
+  if (days === 1) return "ትላንት";
   return `${days} ቀን በፊት`;
 }
 
@@ -192,6 +193,7 @@ function FeaturedLotteryCard({
   const total = Math.max(lottery.total_tickets, 0);
   const available = Math.max(total - taken, 0);
   const progress = total > 0 ? Math.min((taken / total) * 100, 100) : 0;
+  const urgent = isUrgent(lottery);
 
   return (
     <article className="relative overflow-hidden rounded-3xl bg-[#064E3B] p-5 text-white shadow-lg shadow-[#064E3B]/20 sm:p-7">
@@ -207,9 +209,16 @@ function FeaturedLotteryCard({
           />
           <span className="whitespace-nowrap">ትልቁ ዕጣ</span>
         </span>
-        <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm">
-          ቲኬት {lottery.ticket_price.toLocaleString()} ብር
-        </span>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {urgent && (
+            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#DC2626] px-3 py-1.5 text-xs font-extrabold text-white shadow-sm">
+              ⏳ ጊዜው እያለቀ ነው! ቶሎ ቁረጥ!
+            </span>
+          )}
+          <span className="inline-flex items-center whitespace-nowrap rounded-full bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#064E3B] shadow-sm">
+            ቲኬት {lottery.ticket_price.toLocaleString()} ብር
+          </span>
+        </div>
       </div>
 
       <div className="relative mx-auto mt-6 max-w-md rounded-3xl border-2 border-[#FACC15]/60 bg-[#0B6B46]/40 px-4 py-6 text-center sm:mt-7 sm:px-6">
@@ -228,7 +237,7 @@ function FeaturedLotteryCard({
         <p className="text-xs font-bold tracking-wider text-[#FACC15] uppercase sm:text-sm">
           ዋናው ሽልማት
         </p>
-        <p className="mt-2 text-4xl font-extrabold tracking-tight text-[#FACC15] sm:text-6xl">
+        <p className="mt-2 text-5xl font-black tracking-tight text-[#FACC15] sm:text-7xl">
           {formatPrizeDisplay(lottery.prize_title)}
         </p>
       </div>
@@ -331,7 +340,7 @@ function SecondaryLotteryCard({
 
       <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-[#FFFBEB] px-4 py-3 ring-1 ring-[#FACC15]/40">
         <span className="text-xs font-bold text-[#92400E]">ሽልማት</span>
-        <span className="text-xl font-extrabold tracking-tight text-[#B45309] sm:text-2xl">
+        <span className="text-2xl font-black tracking-tight text-[#B45309] sm:text-4xl">
           {formatPrizeDisplay(lottery.prize_title)}
         </span>
       </div>
@@ -390,41 +399,71 @@ function SecondaryLotteryCard({
   );
 }
 
-function RecentWinnerStrip() {
+function RecentWinnersSection() {
   return (
     <Suspense fallback={null}>
-      <RecentWinnerBanner />
+      <RecentWinnersList />
     </Suspense>
   );
 }
 
-async function RecentWinnerBanner() {
-  const winner = await loadRecentWinner();
-  if (!winner) return null;
-
-  const when = relativeTimeAmharic(winner.drawnAt);
+async function RecentWinnersList() {
+  const winners = await loadRecentWinners();
+  if (winners.length === 0) return null;
 
   return (
-    <div className="flex items-center gap-3 rounded-3xl bg-[#FACC15] px-4 py-3.5 text-[#064E3B] shadow-sm ring-1 ring-[#EAB308]/40 sm:px-5">
-      <span
-        aria-hidden="true"
-        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#064E3B] text-lg text-[#FACC15]"
-      >
-        🏆
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-extrabold">
-          {winner.phoneMasked}
-          {when && <span className="font-semibold opacity-80"> · {when}</span>}
-        </p>
-        <p className="text-base font-extrabold sm:text-lg">
-          {winner.prizeDisplay} ወሰደ
-        </p>
+    <section
+      aria-labelledby="recent-winners-heading"
+      className="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-[#064E3B]/10 sm:p-6"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2
+          id="recent-winners-heading"
+          className="text-lg font-extrabold tracking-tight text-[#064E3B] sm:text-xl"
+        >
+          የቅርብ ጊዜ አሸናፊዎች
+        </h2>
+        <Link
+          href="/winners"
+          prefetch={false}
+          className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#0B6B46] transition hover:text-[#064E3B] hover:underline"
+        >
+          ሁሉንም እይ <span aria-hidden="true">→</span>
+        </Link>
       </div>
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#064E3B] px-3 py-1.5 text-xs font-extrabold whitespace-nowrap text-white">
-        <span aria-hidden="true">✓</span> ተከፍሏል
-      </span>
-    </div>
+
+      <ul className="mt-4 space-y-2.5">
+        {winners.map((winner) => {
+          const when = relativeTimeAmharic(winner.drawnAt);
+          return (
+            <li
+              key={winner.key}
+              className="flex items-center gap-3 rounded-2xl bg-[#FFFBEB] px-4 py-3 ring-1 ring-[#FACC15]/40"
+            >
+              <span
+                aria-hidden="true"
+                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#FACC15] text-base"
+              >
+                🏆
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-extrabold text-[#064E3B]">
+                  {winner.phoneMasked}
+                </p>
+                <p className="text-sm font-bold text-[#B45309]">
+                  አሸነፈ {winner.prizeDisplay}
+                </p>
+              </div>
+              {when && (
+                <span className="shrink-0 text-xs font-semibold text-[#6B7280]">
+                  {when}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -629,7 +668,7 @@ async function HomeLotteryList() {
             lottery={featuredLottery}
             taken={takenCounts[String(featuredLottery.id)] ?? 0}
           />
-          <RecentWinnerStrip />
+          <RecentWinnersSection />
         </div>
       )}
 

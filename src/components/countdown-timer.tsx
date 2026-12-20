@@ -20,9 +20,9 @@ const TONE_STYLES: Record<
   { box: string; value: string; label: string }
 > = {
   featured: {
-    box: "bg-white/10 ring-1 ring-white/15",
-    value: "text-white",
-    label: "text-[#A7F3D0]",
+    box: "bg-white/15 ring-1 ring-white/25",
+    value: "text-[#FACC15]",
+    label: "text-[#D1FAE5]",
   },
   light: {
     box: "bg-[#ECFDF5] ring-1 ring-[#064E3B]/10",
@@ -77,7 +77,7 @@ export default function CountdownTimer({
           className={`flex flex-col items-center rounded-2xl px-1 py-2.5 sm:py-3 ${styles.box}`}
         >
           <span
-            className={`text-xl font-extrabold tabular-nums sm:text-2xl ${styles.value}`}
+            className={`text-2xl font-black tabular-nums sm:text-3xl ${styles.value}`}
           >
             {String(remaining[key]).padStart(2, "0")}
           </span>

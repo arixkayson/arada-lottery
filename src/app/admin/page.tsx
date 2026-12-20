@@ -2015,7 +2015,7 @@ export default function AdminPage() {
                 </label>
                 <label className="block">
                   <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                    Duration in Days
+                    የሚቆይበት ቀን ብዛት / Duration in Days
                   </span>
                   <input
                     required
@@ -2410,7 +2410,7 @@ export default function AdminPage() {
               </label>
               <label className="block">
                 <span className="mb-1.5 block text-xs font-medium text-gray-600">
-                  Duration in Days
+                  የሚቆይበት ቀን ብዛት / Duration in Days
                 </span>
                 <input
                   required
